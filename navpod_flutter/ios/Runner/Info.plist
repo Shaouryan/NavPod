@@ -1,10 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDisplayName</key><string>NavPod</string>
-  <key>CFBundleIdentifier</key><string>com.navpod.app</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleShortVersionString</key><string>$(FLUTTER_BUILD_NAME)</string>
+  <key>CFBundleVersion</key><string>$(FLUTTER_BUILD_NUMBER)</string>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+      <key>UIWindowSceneSessionRoleApplication</key>
+      <array>
+        <dict>
+          <key>UISceneClassName</key><string>UIWindowScene</string>
+          <key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+          <key>UISceneConfigurationName</key><string>flutter</string>
+          <key>UISceneStoryboardFile</key><string>Main</string>
+        </dict>
+      </array>
+    </dict>
+  </dict>
   <key>NSBluetoothAlwaysUsageDescription</key><string>NavPod uses Bluetooth LE to send turn instructions to your display.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>NavPod uses your location to calculate turn-by-turn navigation.</string>
   <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Allow background location so navigation continues while your phone is locked during a ride.</string>
