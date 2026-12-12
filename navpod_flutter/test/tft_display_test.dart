@@ -8,6 +8,14 @@ void main() {
     final route = createSimulationRoute();
     await tester.pumpWidget(MaterialApp(home: SizedBox(width: 128, height: 160, child: TftDisplay(snapshot: NavigationSnapshot(route: route, distanceToTurn: 300, remainingMeters: 4000), metric: true))));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byType(CustomPaint), findsOneWidget); expect(find.text('Ride stats'), findsNothing); expect(find.byIcon(Icons.settings), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(TftDisplay),
+        matching: find.byType(CustomPaint),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Ride stats'), findsNothing);
+    expect(find.byIcon(Icons.settings), findsNothing);
   });
 }
