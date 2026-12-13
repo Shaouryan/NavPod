@@ -1,0 +1,7 @@
+build/
+.pio/
+sdkconfig
+sdkconfig.old
+compile_commands.json
+.DS_Store
+.vscode/settings.json
