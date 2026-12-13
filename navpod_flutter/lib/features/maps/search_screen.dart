@@ -87,6 +87,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void _changed(String value) {
     _requestId++;
     _debounce?.cancel();
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+    }
     _debounce = Timer(const Duration(milliseconds: 350), () => _search(value));
   }
 
@@ -95,6 +101,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (value.trim().length < 2) {
       setState(() {
         _results = [];
+        _loading = false;
         _error = null;
       });
       return;
@@ -125,7 +132,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     await app.addRecent(place);
     setState(() => _loading = true);
     try {
-      await ref.read(permissionsProvider).ensureForegroundLocation();
+      await ref
+          .read(permissionsProvider)
+          .ensureForegroundLocation()
+          .timeout(const Duration(seconds: 15));
       final fix = await LocationRepository().current();
       final originPoint = GeoPoint(fix.latitude, fix.longitude);
       if (!originPoint.isInIndia)
