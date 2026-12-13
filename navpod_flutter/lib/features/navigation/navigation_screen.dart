@@ -70,6 +70,26 @@ class _RouteMap extends StatefulWidget {
 class _RouteMapState extends State<_RouteMap> {
   mapbox.MapboxMap? _map;
   bool _routeInstalled = false;
+  bool _mapLoaded = false;
+  String? _mapError;
+  Timer? _mapLoadTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _mapLoadTimer = Timer(const Duration(seconds: 15), () {
+      if (mounted && !_mapLoaded && _mapError == null) {
+        setState(() => _mapError =
+            'Mapbox is taking too long to load. Check the public token and internet connection.');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _mapLoadTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _installRoute() async {
     final map = _map;
@@ -122,8 +142,37 @@ class _RouteMapState extends State<_RouteMap> {
         onMapCreated: (map) {
           _map = map;
         },
+        onMapLoadedListener: (_) {
+          if (!mounted) return;
+          _mapLoadTimer?.cancel();
+          setState(() => _mapLoaded = true);
+        },
+        onMapLoadErrorListener: (event) {
+          if (!mounted) return;
+          _mapLoadTimer?.cancel();
+          setState(() => _mapError =
+              'Mapbox could not load ${event.type.name.toLowerCase()} data: ${event.message}');
+        },
         onStyleLoadedListener: (_) => _installRoute(),
       ),
+      if (!_mapLoaded && _mapError == null)
+        const Center(child: CircularProgressIndicator()),
+      if (_mapError != null)
+        Positioned.fill(
+            child: Center(
+                child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            color: const Color(0xee171717),
+                            borderRadius:
+                                BorderRadius.all(Radius.circular(12))),
+                        child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(_mapError!,
+                                textAlign: TextAlign.center,
+                                style:
+                                    const TextStyle(color: Colors.white))))))),
       SafeArea(
           child: Padding(
         padding: const EdgeInsets.all(14),

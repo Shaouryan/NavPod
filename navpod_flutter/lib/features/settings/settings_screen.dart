@@ -11,6 +11,9 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(appControllerProvider.select((s) => s.settings));
     final controller = ref.read(appControllerProvider.notifier);
     void update(NavSettings value) => controller.updateSettings(value);
+    var pendingMapboxToken = settings.mapboxToken;
+    void saveMapboxToken() =>
+        update(settings.copyWith(mapboxToken: pendingMapboxToken.trim()));
     return Scaffold(
         appBar: AppBar(
             title: const Text('Settings'),
@@ -98,8 +101,10 @@ class SettingsScreen extends ConsumerWidget {
                   decoration: const InputDecoration(
                       labelText: 'Public access token',
                       border: OutlineInputBorder()),
-                  onFieldSubmitted: (v) =>
-                      update(settings.copyWith(mapboxToken: v.trim())))),
+                  onChanged: (v) => pendingMapboxToken = v,
+                  onEditingComplete: saveMapboxToken,
+                  onTapOutside: (_) => saveMapboxToken(),
+                  onFieldSubmitted: (_) => saveMapboxToken())),
           const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
