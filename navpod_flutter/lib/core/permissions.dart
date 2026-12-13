@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class AppPermissions {
@@ -20,6 +21,7 @@ class AppPermissions {
   Future<void> ensureNavigation() async {
     await ensureForegroundLocation();
     if (Platform.isAndroid) await Permission.notification.request();
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     // Always Allow may require a separate trip to system settings on Android 11+
     // and iOS. Never silently start a foreground-only ride labelled as background.
     var background = await Permission.locationAlways.status;
@@ -31,6 +33,19 @@ class AppPermissions {
   }
 
   Future<void> ensureForegroundLocation() async {
+    if (Platform.isMacOS) {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.unableToDetermine) {
+        throw StateError(
+            'Allow location access in macOS System Settings to search from your current position.');
+      }
+      return;
+    }
     if (!await Permission.locationWhenInUse.request().isGranted) {
       throw StateError(
           'Location permission is required to find your current position.');
