@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'core/app_controller.dart';
+import 'core/app_theme.dart';
 import 'core/models.dart';
 import 'features/bluetooth/device_screen.dart';
 import 'features/home/home_screen.dart';
@@ -24,43 +23,16 @@ final _router = GoRouter(initialLocation: '/', routes: [
   GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
 ]);
 
-class NavPodApp extends ConsumerWidget {
+class NavPodApp extends StatelessWidget {
   const NavPodApp({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme =
-        ref.watch(appControllerProvider.select((s) => s.settings.theme));
-    return MaterialApp.router(
+  Widget build(BuildContext context) => MaterialApp.router(
         title: 'NavPod',
         debugShowCheckedModeBanner: false,
         routerConfig: _router,
-        themeMode: theme == 'light'
-            ? ThemeMode.light
-            : theme == 'system'
-                ? ThemeMode.system
-                : ThemeMode.dark,
-        theme: ThemeData(
-            useMaterial3: true,
-            colorScheme:
-                ColorScheme.fromSeed(seedColor: const Color(0xff3b82f6))),
-        darkTheme: ThemeData(
-            useMaterial3: true,
-            brightness: Brightness.dark,
-            scaffoldBackgroundColor: const Color(0xff090909),
-            colorScheme: const ColorScheme.dark(
-                primary: Color(0xff3b82f6),
-                surface: Color(0xff141414),
-                error: Color(0xffef4444)),
-            cardTheme: const CardThemeData(
-                color: Color(0xff141414),
-                elevation: 0,
-                margin: EdgeInsets.zero),
-            appBarTheme: const AppBarTheme(
-                backgroundColor: Color(0xff090909),
-                elevation: 0,
-                centerTitle: false),
-            navigationBarTheme: const NavigationBarThemeData(
-                backgroundColor: Color(0xff141414),
-                indicatorColor: Color(0xff252525))));
-  }
+        themeMode: ThemeMode.dark,
+        theme: NavPodTheme.dark,
+        darkTheme: NavPodTheme.dark,
+      );
 }
