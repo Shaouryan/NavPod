@@ -32,9 +32,14 @@ static int tests_failed = 0;
 #define RUN_TEST(name) do { \
     printf("Running %s... ", #name); \
     tests_run++; \
+    int failures_before = tests_failed; \
     test_##name(); \
-    printf("PASSED\n"); \
-    tests_passed++; \
+    if (tests_failed == failures_before) { \
+        printf("PASSED\n"); \
+        tests_passed++; \
+    } else { \
+        printf("FAILED\n"); \
+    } \
 } while(0)
 
 #define ASSERT(cond) do { \
@@ -63,11 +68,11 @@ TEST(crc16_single_byte) {
     // Test with single byte
     uint8_t data[] = {0x00};
     uint16_t crc = crc16_ccitt(data, 1);
-    ASSERT_EQ(crc, 0xFFFF);  // 0xFFFF XOR 0x00 = 0xFFFF
+    ASSERT_EQ(crc, 0xE1F0);
 
     data[0] = 0x01;
     crc = crc16_ccitt(data, 1);
-    // Should match expected CRC16-CCITT value
+    ASSERT_EQ(crc, 0xF1D1);
 }
 
 TEST(crc16_known_vector) {
@@ -161,10 +166,11 @@ TEST(encode_frame_sequence_wrap) {
     ASSERT_EQ(err, PROTO_ERR_NONE);
     ASSERT_EQ(buffer[5], 255);
 
+    uint8_t wrapped_sequence = (uint8_t)(255u + 1u);
     err = protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_PING,
-                                256, NULL, 0, PROTOCOL_VERSION_2, &frame_len);
+                                wrapped_sequence, NULL, 0, PROTOCOL_VERSION_2, &frame_len);
     ASSERT_EQ(err, PROTO_ERR_NONE);
-    ASSERT_EQ(buffer[5], 0);  // Wraps to 0
+    ASSERT_EQ(buffer[5], 0);  // Caller-side 8-bit sequence wraps
 }
 
 TEST(encode_frame_buffer_overflow) {
@@ -241,7 +247,7 @@ TEST(encode_navigation_v2) {
     ASSERT_EQ(buffer[24], 5);
 
     // Verify street name
-    ASSERT_STR_EQ((char*)&buffer[25], "NH-48");
+    ASSERT_EQ(memcmp(&buffer[25], "NH-48", 5), 0);
 }
 
 TEST(encode_ack_accepted) {
@@ -371,7 +377,7 @@ TEST(decode_navigation_v2) {
         .arrived = true,
         .device_battery = 75,
         .phone_battery = 60,
-        .street_len = 6,
+        .street_len = 7,
         .street = "Main St",
     };
 
@@ -407,7 +413,7 @@ TEST(decode_navigation_v1) {
     buffer[3] = PKT_TYPE_NAVIGATION;
     buffer[4] = 0;
     buffer[5] = 1;
-    buffer[6] = 6 + 5;  // Payload length: 6 + street_len
+    buffer[6] = 5 + 5;  // Payload length: fixed header + street_len
     buffer[7] = 0;
 
     // v1 payload: direction(1) + turn_distance(2) + battery(1) + street_len(1) + street
@@ -419,7 +425,7 @@ TEST(decode_navigation_v1) {
     memcpy(&buffer[13], "Test1", 5);
 
     // Calculate CRC
-    uint16_t crc = crc16_ccitt(&buffer[2], 6 + 11);
+    uint16_t crc = crc16_ccitt(&buffer[2], 6 + 10);
     buffer[18] = crc & 0xFF;
     buffer[19] = (crc >> 8) & 0xFF;
 
@@ -483,6 +489,7 @@ TEST(sequence_matches) {
 
 TEST(sequence_newer) {
     ASSERT(protocol_sequence_newer(10, 5));    // Normal: 10 > 5
+    ASSERT(!protocol_sequence_newer(10, 10));  // Equal is duplicate, not newer
     ASSERT(!protocol_sequence_newer(5, 10));   // Normal: 5 < 10
     ASSERT(protocol_sequence_newer(0, 255));   // Wrap: 0 > 255 (wrapped)
     ASSERT(!protocol_sequence_newer(255, 0));  // Wrap: 255 < 0 (wrapped)
@@ -626,6 +633,28 @@ TEST(malformed_zero_length_with_data) {
     ASSERT_EQ(err, PROTO_ERR_INVALID_LENGTH);
 }
 
+TEST(malformed_reserved_flags) {
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_PING, 1,
+                                    NULL, 0, PROTOCOL_VERSION_2, &frame_len),
+              PROTO_ERR_NONE);
+    buffer[4] = 0x01;
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_INVALID_PARAM);
+}
+
+TEST(malformed_unknown_type) {
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_PING, 1,
+                                    NULL, 0, PROTOCOL_VERSION_2, &frame_len),
+              PROTO_ERR_NONE);
+    buffer[3] = 0xFE;
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_INVALID_TYPE);
+}
+
 TEST(malformed_bad_crc_with_data) {
     uint8_t buffer[256];
     buffer[0] = 0x4E;
@@ -703,6 +732,8 @@ int main(void) {
     // Malformed frame tests
     RUN_TEST(malformed_oversized_length);
     RUN_TEST(malformed_zero_length_with_data);
+    RUN_TEST(malformed_reserved_flags);
+    RUN_TEST(malformed_unknown_type);
     RUN_TEST(malformed_bad_crc_with_data);
 
     printf("\n========================\n");

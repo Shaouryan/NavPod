@@ -9,12 +9,14 @@ class AppPermissions {
         Permission.bluetoothScan,
         Permission.bluetoothConnect
       ].request();
-      if (statuses.values.any((s) => s.isPermanentlyDenied))
+      if (statuses.values.any((s) => s.isPermanentlyDenied)) {
         throw StateError(
             'Bluetooth permission is blocked. Enable Nearby devices in system settings.');
-      if (statuses.values.any((s) => !s.isGranted))
+      }
+      if (statuses.values.any((s) => !s.isGranted)) {
         throw StateError(
             'Nearby devices permission is required to find NavPod.');
+      }
     }
   }
 
@@ -25,11 +27,13 @@ class AppPermissions {
     // Always Allow may require a separate trip to system settings on Android 11+
     // and iOS. Never silently start a foreground-only ride labelled as background.
     var background = await Permission.locationAlways.status;
-    if (!background.isGranted)
+    if (!background.isGranted) {
       background = await Permission.locationAlways.request();
-    if (!background.isGranted)
+    }
+    if (!background.isGranted) {
       throw StateError(
           'Allow location “All the time” so navigation can continue while the phone is locked.');
+    }
   }
 
   Future<void> ensureForegroundLocation() async {

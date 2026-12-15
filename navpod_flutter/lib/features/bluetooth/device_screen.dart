@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../core/app_controller.dart';
 import '../../core/app_theme.dart';
 import '../../core/models.dart';
@@ -52,7 +54,7 @@ class DeviceScreen extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('Forget this device?'),
         content: const Text(
-            'NavPod will disconnect and remove its Bluetooth bond where the platform allows it.'),
+            'NavPod will disconnect and remove this phone’s Bluetooth bond where supported. To pair again after forgetting, open NavPod’s local recovery window using the device button; pairing requires the code shown on its display.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -66,11 +68,19 @@ class DeviceScreen extends ConsumerWidget {
       ),
     );
     if (confirmed != true) return;
-    await ref.read(bleRepositoryProvider).forget();
+    final phoneBondRemoved =
+        await ref.read(bleRepositoryProvider).forget();
     final settings = ref.read(appControllerProvider).settings;
     await ref
         .read(appControllerProvider.notifier)
         .updateSettings(settings.copyWith(deviceAlias: ''));
+    if (!phoneBondRemoved && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+          'Phone Bluetooth bond removal was not confirmed by the app. Remove NavPod in Bluetooth settings if it remains paired, then use the device recovery button to pair again.',
+        ),
+      ));
+    }
   }
 
   Color _statusColor(DeviceSnapshot device) {
@@ -84,7 +94,7 @@ class DeviceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ble = ref.watch(bleRepositoryProvider);
-    final debugEnabled = ref.watch(appControllerProvider.select(
+    final debugEnabled = kDebugMode && ref.watch(appControllerProvider.select(
         (state) => state.settings.bleDebug || state.settings.developerMode));
 
     return Scaffold(
@@ -256,13 +266,16 @@ class DeviceScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: ble.connectSimulation,
-                  icon: const Icon(Icons.developer_board),
-                  label: const Text('Simulator'),
+              if (kDebugMode) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: ble.connectSimulation,
+                    icon: const Icon(Icons.developer_board),
+                    label: const Text('Simulator'),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           const SizedBox(height: 22),

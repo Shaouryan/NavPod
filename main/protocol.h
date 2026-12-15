@@ -28,7 +28,7 @@ extern "C" {
 // FRAME STRUCTURE
 // ============================================================================
 
-#define PROTOCOL_HEADER_SIZE  10  // sync(2) + version(1) + type(1) + flags(1) + seq(1) + len(2)
+#define PROTOCOL_HEADER_SIZE  8   // sync(2) + version(1) + type(1) + flags(1) + seq(1) + len(2)
 #define PROTOCOL_FOOTER_SIZE  2   // CRC16(2)
 #define PROTOCOL_MIN_FRAME_SIZE (PROTOCOL_HEADER_SIZE + PROTOCOL_FOOTER_SIZE)
 
@@ -371,7 +371,7 @@ int protocol_safe_strcpy(char *dest, size_t dest_size,
 bool protocol_sequence_matches(uint8_t received, uint8_t expected);
 
 /**
- * @brief Check if sequence number is newer than previous
+ * @brief Check if sequence number is strictly newer than previous
  *
  * Handles wraparound at 255.
  *

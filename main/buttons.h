@@ -18,26 +18,7 @@
 extern "C" {
 #endif
 
-// ============================================================================
-// BUTTON EVENT TYPES (from board_config.h)
-// ============================================================================
 
-// Button IDs
-typedef enum {
-    BTN_ID_NONE = 0,
-    BTN_ID_POWER,
-    BTN_ID_PREV,
-    BTN_ID_NEXT
-} button_id_t;
-
-// Button events
-typedef enum {
-    BTN_EVENT_NONE = 0,
-    BTN_EVENT_SHORT_PRESS,
-    BTN_EVENT_LONG_PRESS,
-    BTN_EVENT_DOUBLE_CLICK,
-    BTN_EVENT_HOLD
-} button_event_t;
 
 // ============================================================================
 // BUTTON CALLBACK
@@ -53,6 +34,9 @@ typedef enum {
  * @param duration_ms Press duration in milliseconds (for HOLD events)
  */
 typedef void (*button_callback_t)(button_id_t btn_id, button_event_t event, uint32_t duration_ms);
+
+// ============================================================================
+// PUBLIC API
 
 // ============================================================================
 // PUBLIC API

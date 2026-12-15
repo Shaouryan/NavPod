@@ -1,5 +1,10 @@
 # NavPod OTA security requirements
 
+**Status: disabled; not a release feature.** Do not expose or report update success
+until all device-side requirements below are implemented and verified. A CRC,
+transport encryption, client-side hash, or successful phone-side write does not
+prove firmware authenticity.
+
 OTA remains disabled in the Flutter app. The repository contains no ESP32-C6
 firmware, bootloader configuration, partition table or current device-side OTA
 protocol, so a phone-only transfer implementation cannot establish image

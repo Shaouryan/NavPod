@@ -362,94 +362,6 @@ const char* board_get_revision(void) {
 }
 
 // ============================================================================
-// APPLICATION ENTRY POINT
-// ============================================================================
-
-void app_main(void) {
-    ESP_LOGI(TAG, "QuNav firmware starting...");
-
-    // Initialize NVS
-    esp_err_t rc = nvs_flash_init();
-    if (rc == ESP_ERR_NVS_NO_FREE_PAGES || rc == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS flash needs erase");
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        rc = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(rc);
-
-    // Create event group
-    s_event_group = xEventGroupCreate();
-    if (!s_event_group) {
-        ESP_LOGE(TAG, "Failed to create event group");
-        return;
-    }
-
-    // Initialize board hardware
-    board_init();
-
-    // Initialize display
-    rc = display_init();
-    if (rc != ESP_OK) {
-        ESP_LOGE(TAG, "Display init failed: %d", rc);
-    }
-
-    // Initialize battery
-    rc = battery_init(battery_state_callback);
-    if (rc != ESP_OK) {
-        ESP_LOGE(TAG, "Battery init failed: %d", rc);
-    }
-
-    // Initialize vibration
-    rc = vibration_init();
-    if (rc != ESP_OK) {
-        ESP_LOGW(TAG, "Vibration init failed: %d", rc);
-    }
-
-    // Initialize BLE service
-    ble_callbacks_t ble_callbacks = {
-        .on_navigation = ble_navigation_callback,
-        .on_configuration = ble_config_callback,
-        .on_connection_change = ble_connection_callback,
-        .on_ack_timeout = ble_ack_timeout_callback,
-        .on_error = ble_error_callback,
-    };
-
-    rc = ble_service_init(&ble_callbacks);
-    if (rc != ESP_OK) {
-        ESP_LOGE(TAG, "BLE init failed: %d", rc);
-        display_show_error("BLE Init Failed");
-        return;
-    }
-
-    // Start BLE advertising
-    ble_service_start_advertising();
-
-    // Create timers
-    const esp_timer_create_args_t heartbeat_args = {
-        .callback = heartbeat_timer_callback,
-        .name = "heartbeat",
-    };
-    esp_timer_create(&heartbeat_args, &s_heartbeat_timer);
-
-    const esp_timer_create_args_t status_args = {
-        .callback = status_timer_callback,
-        .name = "status",
-    };
-    esp_timer_create(&status_args, &s_status_timer);
-
-    const esp_timer_create_args_t battery_args = {
-        .callback = battery_timer_callback,
-        .name = "battery",
-    };
-    esp_timer_create(&battery_args, &s_battery_timer);
-
-    // Start battery polling timer
-    esp_timer_start_periodic(s_battery_timer, BATTERY_POLL_INTERVAL_MS * 1000);
-
-    // Create main task
-    xTaskCreate(main_task, "main", 4096, NULL, 5, NULL);
-
-    // ============================================================================
 // BUTTON CALLBACK
 // ============================================================================
 
@@ -493,6 +405,15 @@ static void button_event_callback(button_id_t btn_id, button_event_t event, uint
                 if (s_brightness < 100) {
                     s_brightness += 10;
                     display_set_brightness(s_brightness);
+                }
+            } else if (event == BTN_EVENT_LONG_PRESS &&
+                       !ble_service_is_connected()) {
+                // Physical-presence owner recovery; window is short and
+                // pairing passkey is shown only on the device display.
+                esp_err_t pairing_rc = ble_service_open_pairing_window();
+                if (pairing_rc != ESP_OK) {
+                    ESP_LOGW(TAG, "Could not open local pairing window: %s",
+                             esp_err_to_name(pairing_rc));
                 }
             }
             break;

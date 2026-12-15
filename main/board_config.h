@@ -138,7 +138,8 @@ extern "C" {
 // BLE device name
 #define BLE_DEVICE_NAME "NavPod"
 
-// BLE security: Just Works pairing with bonding (MITM not required for display-only device)
+// BLE owner pairing: display-only passkey; authenticated pairing is required.
+// The application must expose the code only during its local recovery window.
 #define BLE_SM_IO_CAP       BLE_SM_IO_CAP_DISP_ONLY
 #define BLE_SM_MITM         0
 #define BLE_SM_BONDING      1

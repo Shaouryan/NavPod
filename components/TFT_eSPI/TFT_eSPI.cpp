@@ -24,7 +24,6 @@ static esp_err_t spi_write_cmd(TFT_eSPI *tft, uint8_t cmd) {
     spi_transaction_t trans = {
         .length = 8,
         .tx_buffer = &cmd,
-        .user = (void*)0,  // DC = 0 for command
     };
     gpio_set_level(tft->spi_dc, 0);
     return spi_device_polling_transmit(tft->spi_dev, &trans);
@@ -35,7 +34,6 @@ static esp_err_t spi_write_data(TFT_eSPI *tft, const uint8_t *data, size_t len) 
     spi_transaction_t trans = {
         .length = len * 8,
         .tx_buffer = data,
-        .user = (void*)1,  // DC = 1 for data
     };
     gpio_set_level(tft->spi_dc, 1);
     return spi_device_polling_transmit(tft->spi_dev, &trans);
@@ -46,7 +44,6 @@ static esp_err_t spi_write_data16(TFT_eSPI *tft, const uint16_t *data, size_t le
     spi_transaction_t trans = {
         .length = len * 16,
         .tx_buffer = data,
-        .user = (void*)1,
     };
     gpio_set_level(tft->spi_dc, 1);
     return spi_device_polling_transmit(tft->spi_dev, &trans);
@@ -256,31 +253,6 @@ TFT_eSPI* TFT_eSPI_new(void) {
     tft->invert_colors = false;
     tft->initialized = false;
 
-    // Initialize method pointers
-    tft->init = TFT_eSPI_init;
-    tft->setRotation = TFT_eSPI_setRotation;
-    tft->fillScreen = TFT_eSPI_fillScreen;
-    tft->drawPixel = TFT_eSPI_drawPixel;
-    tft->drawFastHLine = TFT_eSPI_drawFastHLine;
-    tft->drawFastVLine = TFT_eSPI_drawFastVLine;
-    tft->fillRect = TFT_eSPI_fillRect;
-    tft->drawRect = TFT_eSPI_drawRect;
-    tft->drawCircle = TFT_eSPI_drawCircle;
-    tft->fillCircle = TFT_eSPI_fillCircle;
-    tft->drawTriangle = TFT_eSPI_drawTriangle;
-    tft->fillTriangle = TFT_eSPI_fillTriangle;
-    tft->setTextColor = TFT_eSPI_setTextColor;
-    tft->setTextSize = TFT_eSPI_setTextSize;
-    tft->setCursor = TFT_eSPI_setCursor;
-    tft->write = TFT_eSPI_write;
-    tft->print = TFT_eSPI_print;
-    tft->getTextBounds = TFT_eSPI_getTextBounds;
-    tft->width = TFT_eSPI_width;
-    tft->height = TFT_eSPI_height;
-    tft->pushImage = TFT_eSPI_pushImage;
-    tft->writecommand = TFT_eSPI_writecommand;
-    tft->writedata = TFT_eSPI_writedata;
-
     return tft;
 }
 
@@ -351,13 +323,13 @@ esp_err_t TFT_eSPI_init(TFT_eSPI *tft) {
 
     // Configure SPI device
     spi_device_interface_config_t dev_cfg = {
-        .clock_speed_hz = 40 * 1000 * 1000,  // 40 MHz
         .mode = 0,
+        .clock_speed_hz = 40 * 1000 * 1000,  // 40 MHz
         .spics_io_num = tft->spi_cs,
+        .flags = SPI_DEVICE_HALFDUPLEX,
         .queue_size = 7,
         .pre_cb = NULL,
         .post_cb = NULL,
-        .flags = SPI_DEVICE_HALFDUPLEX,
     };
     ret = spi_bus_add_device(tft->spi_host, &dev_cfg, &tft->spi_dev);
     if (ret != ESP_OK) {

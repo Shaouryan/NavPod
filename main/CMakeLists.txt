@@ -10,6 +10,7 @@ idf_component_register(
     INCLUDE_DIRS
         "."
     REQUIRES
+        TFT_eSPI
         nvs_flash
         esp_common
         esp_hw_support
@@ -20,8 +21,9 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_spi
+        esp_lcd
         esp_driver_uart
-        esp_driver_adc
+        esp_adc
         esp_driver_ledc
         esp_timer
         heap

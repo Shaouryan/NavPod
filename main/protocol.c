@@ -6,59 +6,11 @@
 #include "protocol.h"
 #include <string.h>
 #include <stdlib.h>
+#include "esp_timer.h"
 
 // ============================================================================
 // CRC16-CCITT IMPLEMENTATION
 // ============================================================================
-
-/**
- * CRC16-CCITT lookup table for fast computation
- * Polynomial: 0x1021, Initial: 0xFFFF, No reflection
- */
-static const uint16_t crc16_table[256] = {
-    0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50A5, 0x60C6, 0x70E7,
-    0x8108, 0x9129, 0xA14A, 0xB16B, 0xC18C, 0xD1AD, 0xE1CE, 0xF1EF,
-    0x1231, 0x0210, 0x3273, 0x2252, 0x52B5, 0x4294, 0x72F7, 0x62D6,
-    0x9339, 0x8318, 0xB37B, 0xA35A, 0xD3DD, 0xC3FC, 0xF39F, 0xE3BE,
-    0x2462, 0x3443, 0x0420, 0x1401, 0x64E6, 0x74C7, 0x44A4, 0x5485,
-    0xA56A, 0xB54B, 0x8528, 0x9509, 0xE5EE, 0xF5CF, 0xC5AC, 0xD58D,
-    0x3653, 0x2672, 0x1611, 0x0630, 0x76D7, 0x66F6, 0x5695, 0x46B4,
-    0xB75B, 0xA77A, 0x9719, 0x8738, 0xF7FF, 0xE7DE, 0xD7BD, 0xC79C,
-    0x48C4, 0x58E5, 0x6886, 0x78A7, 0x0840, 0x1861, 0x2802, 0x3823,
-    0xC9CC, 0xD9ED, 0xE98E, 0xF9AF, 0x8948, 0x9969, 0xA90A, 0xB92B,
-    0x5AF5, 0x4AD4, 0x7AB7, 0x6A96, 0x1A71, 0x0A50, 0x3A33, 0x2A12,
-    0xDBFD, 0xCBDC, 0xFBBF, 0xEB9E, 0x9B79, 0x8B58, 0xBB3B, 0xAB1A,
-    0x6CA6, 0x7C87, 0x4CE4, 0x5CC5, 0x2C22, 0x3C03, 0x0C60, 0x1C41,
-    0xEDAE, 0xFD8F, 0xCDEC, 0xDDCD, 0xAD2A, 0xBD0B, 0x8D68, 0x9D49,
-    0x7E97, 0x6EB6, 0x5ED5, 0x4EF4, 0x3E13, 0x2E32, 0x1E51, 0x0E70,
-    0xFF9F, 0xEFBE, 0xDFDD, 0xCFFC, 0xBF1B, 0xAF3A, 0x9F59, 0x8F78,
-    0x9188, 0x81A9, 0xB1CA, 0xA1EB, 0xD10C, 0xC12D, 0xF14E, 0xE16F,
-    0x1080, 0x00A1, 0x30C2, 0x20E3, 0x5004, 0x4025, 0x7046, 0x6067,
-    0x83B9, 0x9398, 0xA3FB, 0xB3DA, 0xC33D, 0xD31C, 0xE37F, 0xF35E,
-    0x02B1, 0x1290, 0x22F3, 0x32D2, 0x4235, 0x5214, 0x6277, 0x7256,
-    0xB5EA, 0xA5CB, 0x95A8, 0x8589, 0xF56E, 0xE54F, 0xD52C, 0xC50D,
-    0x34E2, 0x24C3, 0x14A0, 0x0481, 0x7466, 0x6447, 0x5424, 0x4405,
-    0xA7DB, 0xB7FA, 0x8799, 0x97B8, 0xE77F, 0xF75E, 0xC73D, 0xD71C,
-    0x26D3, 0x36F2, 0x0691, 0x16B0, 0x6657, 0x7676, 0x4615, 0x5634,
-    0xD94C, 0xC96D, 0xF90E, 0xE92F, 0x99C8, 0x89E9, 0xB98A, 0xA9AB,
-    0x5844, 0x4865, 0x7806, 0x6827, 0x18CE, 0x08EF, 0x388C, 0x28AD,
-    0xCB7D, 0xDB5C, 0xEB3F, 0xFB1E, 0x8B99, 0x9BBA, 0xABD9, 0xBBF8,
-    0x4A17, 0x5A36, 0x6A55, 0x7A74, 0x0A93, 0x1AB2, 0x2AD1, 0x3AF0,
-    0xC93C, 0xD91D, 0xE97E, 0xF95F, 0x89B8, 0x9999, 0xA9FA, 0xB9DB,
-    0x5A24, 0x4A05, 0x7A66, 0x6A47, 0x1AA0, 0x0A81, 0x3AE2, 0x2AC3,
-    0xDB2D, 0xCB0C, 0xFB6F, 0xEB4E, 0x9B89, 0x8BA8, 0xBBCB, 0xABEA,
-    0x6836, 0x7817, 0x4874, 0x5855, 0x28B2, 0x3893, 0x08F0, 0x18D1,
-    0xED3E, 0xFD1F, 0xCD7C, 0xDD5D, 0xAD9A, 0xBDDB, 0x8DB8, 0x9D99,
-    0x7C47, 0x6C66, 0x5C05, 0x4C24, 0x3CC3, 0x2CE2, 0x1C81, 0x0CA0,
-    0xFDE0, 0xEDC1, 0xDDA2, 0xCD83, 0xBD64, 0xAD45, 0x9D26, 0x8D07,
-    0x86E8, 0x96C9, 0xA6AA, 0xB68B, 0xC64C, 0xD66D, 0xE60E, 0xF62F,
-    0x07C0, 0x17E1, 0x2782, 0x37A3, 0x4744, 0x5765, 0x6706, 0x7727,
-    0xB09B, 0xA0BA, 0x90D9, 0x80F8, 0xF01F, 0xE03E, 0xD05D, 0xC07C,
-    0x31B3, 0x2192, 0x11F1, 0x01D0, 0x7137, 0x6116, 0x5155, 0x4174,
-    0xC0EC, 0xD0CD, 0xE0AE, 0xF08F, 0x8048, 0x9069, 0xA00A, 0xB02B,
-    0x41C4, 0x51E5, 0x6186, 0x71A7, 0x0140, 0x1161, 0x2102, 0x3123,
-    0xD2FD, 0xC2DC, 0xF2BF, 0xE29E, 0x9259, 0x8278, 0xB21B, 0xA23A
-};
 
 uint16_t crc16_ccitt(const uint8_t *data, size_t length) {
     return crc16_ccitt_init(data, length, CRC16_CCITT_INIT);
@@ -67,7 +19,11 @@ uint16_t crc16_ccitt(const uint8_t *data, size_t length) {
 uint16_t crc16_ccitt_init(const uint8_t *data, size_t length, uint16_t init) {
     uint16_t crc = init;
     for (size_t i = 0; i < length; i++) {
-        crc = (crc << 8) ^ crc16_table[((crc >> 8) ^ data[i]) & 0xFF];
+        crc ^= (uint16_t)data[i] << 8;
+        for (unsigned bit = 0; bit < 8; bit++) {
+            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021)
+                                 : (uint16_t)(crc << 1);
+        }
     }
     return crc;
 }
@@ -251,6 +207,14 @@ int protocol_decode_frame(const uint8_t *data, size_t data_len, frame_t *frame) 
         return PROTO_ERR_INVALID_SYNC;
     }
 
+    // Reserved flags are currently required to be zero (v1/v2 compatibility).
+    if (data[4] != 0) return PROTO_ERR_INVALID_PARAM;
+
+    // Check known packet type before dispatch.
+    if (data[3] < PKT_TYPE_NAVIGATION || data[3] > PKT_TYPE_ALERT) {
+        return PROTO_ERR_INVALID_TYPE;
+    }
+
     // Check version
     uint8_t version = data[2];
     if (version != PROTOCOL_VERSION_1 && version != PROTOCOL_VERSION_2) {
@@ -298,7 +262,7 @@ int protocol_decode_navigation(const frame_t *frame, nav_data_t *nav_data) {
     if (frame->version == PROTOCOL_VERSION_1) {
         // v1 format: direction(1) + turn_distance(2) + device_battery(1) + street_len(1) + street
         // Total minimum: 6 bytes + street
-        if (frame->length < 6) return PROTO_ERR_PAYLOAD_TOO_SHORT;
+        if (frame->length < 5) return PROTO_ERR_PAYLOAD_TOO_SHORT;
 
         const uint8_t *p = frame->payload;
         uint8_t direction = p[0];
@@ -309,8 +273,9 @@ int protocol_decode_navigation(const frame_t *frame, nav_data_t *nav_data) {
         // Validate legacy direction enum (0-11)
         if (direction > 11) direction = MANEUVER_UNKNOWN;
 
-        if (frame->length < 5 + street_len) return PROTO_ERR_PAYLOAD_TOO_SHORT;
         if (street_len > MAX_STREET_NAME_LEN) return PROTO_ERR_PAYLOAD_TOO_LONG;
+        if (frame->length != 5 + street_len) return PROTO_ERR_INVALID_LENGTH;
+        if (device_battery > 100) return PROTO_ERR_INVALID_NAV_STATE;
 
         // Validate UTF-8
         size_t valid_len;
@@ -352,8 +317,11 @@ int protocol_decode_navigation(const frame_t *frame, nav_data_t *nav_data) {
     // Validate direction enum
     if (direction > MANEUVER_DEPART) direction = MANEUVER_UNKNOWN;
 
-    if (frame->length < 17 + street_len) return PROTO_ERR_PAYLOAD_TOO_SHORT;
     if (street_len > MAX_STREET_NAME_LEN) return PROTO_ERR_PAYLOAD_TOO_LONG;
+    if (frame->length != 17 + street_len) return PROTO_ERR_INVALID_LENGTH;
+    if (direction > MANEUVER_DEPART) return PROTO_ERR_INVALID_MANEUVER;
+    if (heading > 3599 || arrived > 1 || device_battery > 100 ||
+        phone_battery > 100) return PROTO_ERR_INVALID_NAV_STATE;
 
     // Validate UTF-8
     size_t valid_len;
@@ -363,7 +331,7 @@ int protocol_decode_navigation(const frame_t *frame, nav_data_t *nav_data) {
     nav_data->direction = (maneuver_type_t)direction;
     nav_data->turn_distance = turn_distance;
     nav_data->heading = heading > 3599 ? 0 : heading;  // clamp to valid range
-    nav_data->speed_kph = speed > 65535 ? 0 : speed;  // clamp to valid range
+    nav_data->speed_kph = speed;  // u16 wire value already bounds the range
     nav_data->remaining_distance = remaining;
     nav_data->arrived = (arrived == 1);
     nav_data->device_battery = device_battery > 100 ? 100 : device_battery;
@@ -400,7 +368,7 @@ int protocol_decode_battery(const frame_t *frame, battery_data_t *battery_data) 
 int protocol_decode_configuration(const frame_t *frame, config_data_t *config_data) {
     if (!frame || !config_data) return PROTO_ERR_INVALID_PARAM;
     if (frame->type != PKT_TYPE_CONFIGURATION) return PROTO_ERR_INVALID_TYPE;
-    if (frame->length < 2) return PROTO_ERR_PAYLOAD_TOO_SHORT;
+    if (frame->length != 2) return PROTO_ERR_INVALID_LENGTH;
 
     config_data->brightness = frame->payload[0] > 100 ? 100 : frame->payload[0];
     config_data->auto_brightness = (frame->payload[1] != 0);
@@ -486,8 +454,8 @@ bool protocol_sequence_matches(uint8_t received, uint8_t expected) {
 bool protocol_sequence_newer(uint8_t received, uint8_t previous) {
     // Handle wraparound: sequence is newer if (received - previous) mod 256 < 128
     // This handles the case where previous is near 255 and received wraps to 0
-    uint8_t diff = received - previous;
-    return diff < 128;
+    uint8_t diff = (uint8_t)(received - previous);
+    return diff > 0 && diff < 128;
 }
 
 // ============================================================================
@@ -514,6 +482,3 @@ const char* protocol_error_str(protocol_error_t err) {
         default: return "Unknown error";
     }
 }
-
-// Need esp_timer for heartbeat
-#include "esp_timer.h"

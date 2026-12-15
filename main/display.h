@@ -349,6 +349,13 @@ esp_err_t display_show_battery_low(uint8_t battery_pct);
  */
 esp_err_t display_show_error(const char *message);
 
+/** Show the local owner-pairing window or the passkey used for authenticated BLE pairing. */
+esp_err_t display_show_pairing_prompt(bool passkey_visible, uint32_t passkey,
+                                      uint32_t seconds_remaining);
+
+/** Clear the one-time pairing code after the pairing transaction ends. */
+esp_err_t display_show_pairing_complete(void);
+
 /**
  * @brief Set display brightness
  * @param brightness 0-100

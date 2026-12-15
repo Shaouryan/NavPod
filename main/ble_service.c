@@ -6,19 +6,23 @@
 #include "ble_service.h"
 #include "board_config.h"
 #include "protocol.h"
+#include "display.h"
 #include <string.h>
 #include <stdlib.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
+#include <freertos/timers.h>
 #include <esp_log.h>
-#include <esp_nimble_hci.h>
+#include <esp_system.h>
+#include <esp_random.h>
 #include <nimble/nimble_port.h>
 #include <nimble/nimble_port_freertos.h>
 #include <host/ble_hs.h>
 #include <host/ble_uuid.h>
 #include <host/ble_gatt.h>
+#include <host/ble_store.h>
 #include <services/gap/ble_svc_gap.h>
 #include <services/gatt/ble_svc_gatt.h>
 
@@ -108,6 +112,16 @@ static bool s_tx_running = false;
 
 // Sequence number tracking
 static uint8_t s_tx_sequence = 0;
+static bool s_rx_sequence_seen = false;
+static uint8_t s_rx_last_sequence = 0;
+static TickType_t s_rx_window_started = 0;
+static uint8_t s_rx_window_count = 0;
+#define BLE_RX_MAX_WRITES_PER_SECOND 20
+#define BLE_PAIRING_WINDOW_SECONDS 60
+static volatile bool s_pairing_window_open = false;
+static volatile bool s_pairing_code_visible = false;
+static uint32_t s_current_passkey = 0;
+static TimerHandle_t s_pairing_window_timer = NULL;
 
 // ============================================================================
 // FORWARD DECLARATIONS
@@ -123,10 +137,45 @@ static void ble_advertise(void);
 // GATT CHARACTERISTIC ACCESS HANDLERS
 // ============================================================================
 
+static void ble_pairing_window_expired(TimerHandle_t timer) {
+    (void)timer;
+    s_pairing_window_open = false;
+    s_pairing_code_visible = false;
+    s_current_passkey = 0;
+    display_show_disconnected();
+}
+
+static bool ble_rx_rate_limited(void) {
+    const TickType_t now = xTaskGetTickCount();
+    if ((TickType_t)(now - s_rx_window_started) >= pdMS_TO_TICKS(1000)) {
+        s_rx_window_started = now;
+        s_rx_window_count = 0;
+    }
+    if (s_rx_window_count >= BLE_RX_MAX_WRITES_PER_SECOND) return true;
+    s_rx_window_count++;
+    return false;
+}
+
+// Suppress duplicate/out-of-order writes within this connection. This is a
+// reliability guard, not cryptographic replay protection across connections.
+// 1 = fresh sequence, 0 = duplicate (ACK but do not re-apply), -1 = stale.
+static int ble_rx_sequence_status(uint8_t sequence) {
+    if (!s_rx_sequence_seen) {
+        s_rx_sequence_seen = true;
+        s_rx_last_sequence = sequence;
+        return 1;
+    }
+    if (sequence == s_rx_last_sequence) return 0;
+    if (!protocol_sequence_newer(sequence, s_rx_last_sequence)) return -1;
+    s_rx_last_sequence = sequence;
+    return 1;
+}
+
 static int ble_chr_nav_access(uint16_t conn_handle, uint16_t attr_handle,
                               struct ble_gatt_access_ctxt *ctxt, void *arg) {
     switch (ctxt->op) {
         case BLE_GATT_ACCESS_OP_WRITE_CHR: {
+            if (ble_rx_rate_limited()) return BLE_ATT_ERR_INSUFFICIENT_RES;
             // Validate length
             if (OS_MBUF_PKTLEN(ctxt->om) < PROTOCOL_MIN_FRAME_SIZE) {
                 if (s_callbacks.on_error) {
@@ -144,7 +193,9 @@ static int ble_chr_nav_access(uint16_t conn_handle, uint16_t attr_handle,
                 }
                 return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
             }
-            os_mbuf_copydata(ctxt->om, 0, len, buffer);
+            if (os_mbuf_copydata(ctxt->om, 0, len, buffer) != 0) {
+                return BLE_ATT_ERR_UNLIKELY;
+            }
 
             // Decode frame
             frame_t frame;
@@ -172,6 +223,18 @@ static int ble_chr_nav_access(uint16_t conn_handle, uint16_t attr_handle,
                     return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
                 }
 
+                const int sequence_status = ble_rx_sequence_status(frame.sequence);
+                if (sequence_status <= 0) {
+                    if (sequence_status < 0) {
+                        ESP_LOGW(TAG, "Rejecting stale navigation sequence");
+                        ble_service_send_ack(frame.sequence, false);
+                        return BLE_ATT_ERR_UNLIKELY;
+                    }
+                    // Lost ACK retry: confirm receipt without reapplying data.
+                    ble_service_send_ack(frame.sequence, true);
+                    return 0;
+                }
+
                 // Send ACK
                 ble_service_send_ack(frame.sequence, true);
 
@@ -187,14 +250,42 @@ static int ble_chr_nav_access(uint16_t conn_handle, uint16_t attr_handle,
                     return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
                 }
 
+                const int sequence_status = ble_rx_sequence_status(frame.sequence);
+                if (sequence_status <= 0) {
+                    if (sequence_status < 0) {
+                        ESP_LOGW(TAG, "Rejecting stale configuration sequence");
+                        ble_service_send_ack(frame.sequence, false);
+                        return BLE_ATT_ERR_UNLIKELY;
+                    }
+                    ble_service_send_ack(frame.sequence, true);
+                    return 0;
+                }
                 ble_service_send_ack(frame.sequence, true);
                 if (s_callbacks.on_configuration) {
                     s_callbacks.on_configuration(&config, frame.sequence);
                 }
             } else if (frame.type == PKT_TYPE_PING || frame.type == PKT_TYPE_KEEPALIVE) {
                 // Just ACK pings and keepalives
+                const int sequence_status = ble_rx_sequence_status(frame.sequence);
+                if (sequence_status <= 0) {
+                    if (sequence_status < 0) {
+                        ble_service_send_ack(frame.sequence, false);
+                        return BLE_ATT_ERR_UNLIKELY;
+                    }
+                    ble_service_send_ack(frame.sequence, true);
+                    return 0;
+                }
                 ble_service_send_ack(frame.sequence, true);
             } else if (frame.type == PKT_TYPE_HEARTBEAT) {
+                const int sequence_status = ble_rx_sequence_status(frame.sequence);
+                if (sequence_status <= 0) {
+                    if (sequence_status < 0) {
+                        ble_service_send_ack(frame.sequence, false);
+                        return BLE_ATT_ERR_UNLIKELY;
+                    }
+                    ble_service_send_ack(frame.sequence, true);
+                    return 0;
+                }
                 ble_service_send_ack(frame.sequence, true);
             } else if (frame.type == PKT_TYPE_FIRMWARE_CHUNK) {
                 // OTA is disabled - reject
@@ -251,11 +342,13 @@ static int ble_chr_ack_access(uint16_t conn_handle, uint16_t attr_handle,
 static int ble_chr_config_access(uint16_t conn_handle, uint16_t attr_handle,
                                  struct ble_gatt_access_ctxt *ctxt, void *arg) {
     if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        if (ble_rx_rate_limited()) return BLE_ATT_ERR_INSUFFICIENT_RES;
         // Handle configuration writes
         uint8_t buffer[64];
         uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
-        if (len > sizeof(buffer)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-        os_mbuf_copydata(ctxt->om, 0, len, buffer);
+        if (len == 0 || len > sizeof(buffer)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        if (os_mbuf_copydata(ctxt->om, 0, len, buffer) != 0)
+            return BLE_ATT_ERR_UNLIKELY;
 
         // Try to decode as frame
         frame_t frame;
@@ -264,6 +357,16 @@ static int ble_chr_config_access(uint16_t conn_handle, uint16_t attr_handle,
             config_data_t config;
             err = protocol_decode_configuration(&frame, &config);
             if (err == PROTO_ERR_NONE) {
+                const int sequence_status = ble_rx_sequence_status(frame.sequence);
+                if (sequence_status <= 0) {
+                    if (sequence_status < 0) {
+                        ESP_LOGW(TAG, "Rejecting stale configuration sequence");
+                        ble_service_send_ack(frame.sequence, false);
+                        return BLE_ATT_ERR_UNLIKELY;
+                    }
+                    ble_service_send_ack(frame.sequence, true);
+                    return 0;
+                }
                 ble_service_send_ack(frame.sequence, true);
                 if (s_callbacks.on_configuration) {
                     s_callbacks.on_configuration(&config, frame.sequence);
@@ -272,17 +375,7 @@ static int ble_chr_config_access(uint16_t conn_handle, uint16_t attr_handle,
             }
         }
 
-        // If not a valid frame, try raw config format: brightness(1) + auto(1)
-        if (len >= 2) {
-            config_data_t config;
-            config.brightness = buffer[0] > 100 ? 100 : buffer[0];
-            config.auto_brightness = (buffer[1] != 0);
-            if (s_callbacks.on_configuration) {
-                s_callbacks.on_configuration(&config, 0);
-            }
-            return 0;
-        }
-
+        // Reject malformed, unframed and wrong-type configuration writes.
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
     return BLE_ATT_ERR_UNLIKELY;
@@ -339,6 +432,8 @@ static const struct ble_gatt_svc_def ble_svc_defs[] = {
                 .access_cb = ble_chr_nav_access,
                 .val_handle = &s_nav_chr_handle,
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE |
+                         BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_WRITE_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_WRITE_AUTHEN |
                          BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_INDICATE,
             },
             {
@@ -346,26 +441,32 @@ static const struct ble_gatt_svc_def ble_svc_defs[] = {
                 .uuid = &ble_chr_status_uuid.u,
                 .access_cb = ble_chr_status_access,
                 .val_handle = &s_status_chr_handle,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_INDICATE,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_INDICATE,
             },
             {
                 // ACK characteristic
                 .uuid = &ble_chr_ack_uuid.u,
                 .access_cb = ble_chr_ack_access,
                 .val_handle = &s_ack_chr_handle,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_INDICATE,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_INDICATE,
             },
             {
                 // Configuration characteristic
                 .uuid = &ble_chr_config_uuid.u,
                 .access_cb = ble_chr_config_access,
-                .flags = BLE_GATT_CHR_F_WRITE,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC |
+                         BLE_GATT_CHR_F_WRITE_AUTHEN,
             },
             {
                 // OTA characteristic (disabled but registered for discovery)
                 .uuid = &ble_chr_ota_uuid.u,
                 .access_cb = ble_chr_ota_access,
-                .flags = BLE_GATT_CHR_F_WRITE,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC |
+                         BLE_GATT_CHR_F_WRITE_AUTHEN,
             },
             { 0 }  // Terminator
         },
@@ -379,7 +480,8 @@ static const struct ble_gatt_svc_def ble_svc_defs[] = {
                 .uuid = &ble_chr_battery_level_uuid.u,
                 .access_cb = ble_chr_battery_level_access,
                 .val_handle = &s_battery_chr_handle,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN | BLE_GATT_CHR_F_NOTIFY,
             },
             { 0 }
         },
@@ -392,12 +494,14 @@ static const struct ble_gatt_svc_def ble_svc_defs[] = {
             {
                 .uuid = &ble_chr_firmware_version_uuid.u,
                 .access_cb = ble_chr_firmware_version_access,
-                .flags = BLE_GATT_CHR_F_READ,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN,
             },
             {
                 .uuid = &ble_chr_serial_number_uuid.u,
                 .access_cb = ble_chr_serial_number_access,
-                .flags = BLE_GATT_CHR_F_READ,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_READ_AUTHEN,
             },
             { 0 }
         },
@@ -437,7 +541,7 @@ static void ble_advertise(void) {
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
     adv_params.itvl_min = BLE_GAP_ADV_ITVL_MS(30);
     adv_params.itvl_max = BLE_GAP_ADV_ITVL_MS(60);
-    adv_params.channel_map = BLE_GAP_ADV_CHANNEL_ALL;
+    adv_params.channel_map = BLE_GAP_ADV_DFLT_CHANNEL_MAP;
     adv_params.filter_policy = BLE_HCI_ADV_FILT_NONE;
     adv_params.high_duty_cycle = 0;
 
@@ -457,14 +561,16 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_CONNECT:
             if (event->connect.status == 0) {
                 s_conn_handle = event->connect.conn_handle;
-                s_ble_state = BLE_STATE_CONNECTED;
-                ble_gap_conn_desc desc;
-                if (ble_gap_conn_find(event->connect.conn_handle, &desc) == 0) {
-                    memcpy(s_peer_addr, desc.peer_id_addr.val, 6);
-                }
-                ESP_LOGI(TAG, "Connected (handle=%d)", s_conn_handle);
-                if (s_callbacks.on_connection_change) {
-                    s_callbacks.on_connection_change(BLE_STATE_CONNECTED);
+                s_rx_window_started = xTaskGetTickCount();
+                s_rx_window_count = 0;
+                s_rx_sequence_seen = false;
+                s_rx_last_sequence = 0;
+                s_ble_state = BLE_STATE_CONNECTING;
+                ESP_LOGI(TAG, "BLE link established; starting encrypted bonding");
+                int sec_rc = ble_gap_security_initiate(s_conn_handle);
+                if (sec_rc != 0) {
+                    ESP_LOGW(TAG, "Security initiation failed: %d", sec_rc);
+                    ble_gap_terminate(s_conn_handle, BLE_ERR_AUTH_FAIL);
                 }
             } else {
                 ESP_LOGW(TAG, "Connection failed, status=%d", event->connect.status);
@@ -473,8 +579,12 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg) {
             break;
 
         case BLE_GAP_EVENT_DISCONNECT:
+            s_pairing_code_visible = false;
+            s_current_passkey = 0;
             ESP_LOGI(TAG, "Disconnected, reason=%d", event->disconnect.reason);
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            s_rx_sequence_seen = false;
+            s_rx_last_sequence = 0;
             s_ble_state = BLE_STATE_DISCONNECTED;
             if (s_callbacks.on_connection_change) {
                 s_callbacks.on_connection_change(BLE_STATE_DISCONNECTED);
@@ -487,9 +597,31 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg) {
             ble_advertise();
             break;
 
-        case BLE_GAP_EVENT_ENC_CHANGE:
-            ESP_LOGI(TAG, "Encryption change, status=%d", event->enc_change.status);
+        case BLE_GAP_EVENT_ENC_CHANGE: {
+            struct ble_gap_conn_desc desc;
+            int rc = ble_gap_conn_find(event->enc_change.conn_handle, &desc);
+            if (event->enc_change.status != 0 || rc != 0 ||
+                !desc.sec_state.encrypted || !desc.sec_state.bonded ||
+                !desc.sec_state.authenticated) {
+                ESP_LOGW(TAG, "Encrypted BLE session not established; disconnecting");
+                ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
+                break;
+            }
+            s_conn_handle = event->enc_change.conn_handle;
+            const bool newly_paired = s_pairing_window_open;
+            s_pairing_window_open = false;
+            s_pairing_code_visible = false;
+            s_current_passkey = 0;
+            if (s_pairing_window_timer) xTimerStop(s_pairing_window_timer, 0);
+            if (newly_paired) display_show_pairing_complete();
+            memcpy(s_peer_addr, desc.peer_id_addr.val, 6);
+            s_ble_state = BLE_STATE_CONNECTED;
+            ESP_LOGI(TAG, "Encrypted bonded BLE session established");
+            if (s_callbacks.on_connection_change) {
+                s_callbacks.on_connection_change(BLE_STATE_CONNECTED);
+            }
             break;
+        }
 
         case BLE_GAP_EVENT_MTU:
             s_mtu = event->mtu.value;
@@ -503,25 +635,44 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg) {
                      event->subscribe.cur_notify, event->subscribe.cur_indicate);
             break;
 
-        case BLE_GAP_EVENT_REPEAT_PAIRING:
-            // Delete old bond and retry
-            {
-                struct ble_gap_conn_desc desc;
-                int rc = ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc);
-                if (rc == 0) {
-                    ble_store_util_delete_peer(&desc.peer_id_addr);
-                }
+        case BLE_GAP_EVENT_PASSKEY_ACTION: {
+            // No pairing is accepted outside the locally opened window. The
+            // passkey is shown only on the NavPod display, never logged.
+            if (!s_pairing_window_open ||
+                event->passkey.params.action != BLE_SM_IOACT_DISP) {
+                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
+                break;
             }
-            return BLE_GAP_REPEAT_PAIRING_RETRY;
-
-        case BLE_GAP_EVENT_PASSKEY_ACTION:
-            // Just Works - no passkey entry needed
-            ESP_LOGI(TAG, "Passkey action: %d", event->passkey.params.action);
+            struct ble_sm_io io = {0};
+            io.action = BLE_SM_IOACT_DISP;
+            io.passkey = 100000U + (esp_random() % 900000U);
+            s_current_passkey = io.passkey;
+            s_pairing_code_visible = true;
+            if (display_show_pairing_prompt(true, s_current_passkey,
+                                            BLE_PAIRING_WINDOW_SECONDS) != ESP_OK) {
+                s_pairing_code_visible = false;
+                s_current_passkey = 0;
+                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
+                break;
+            }
+            int rc = ble_sm_inject_io(event->passkey.conn_handle, &io);
+            if (rc != 0) {
+                s_pairing_code_visible = false;
+                s_current_passkey = 0;
+                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
+            }
             break;
+        }
+
+        case BLE_GAP_EVENT_REPEAT_PAIRING:
+            // Do not let a peer-triggered retry erase or replace an owner bond.
+            // A deliberate local recovery clears bonds before opening the
+            // time-limited window. Returning IGNORE preserves the old bond.
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
 
         case BLE_GAP_EVENT_AUTHORIZE:
-            // Always authorize (Just Works)
-            event->authorize.out_response = BLE_GAP_AUTHORIZE_ACCEPT;
+            // No attribute-level application authorization is implemented.
+            event->authorize.out_response = BLE_GAP_AUTHORIZE_REJECT;
             break;
 
         default:
@@ -602,6 +753,11 @@ static void ble_tx_task(void *param) {
 // PUBLIC API IMPLEMENTATION
 // ============================================================================
 
+static void ble_host_task(void *param) {
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
 esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
     if (callbacks) {
         memcpy(&s_callbacks, callbacks, sizeof(ble_callbacks_t));
@@ -620,14 +776,12 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
         return ESP_ERR_NO_MEM;
     }
 
-    // Initialize NimBLE
-    esp_err_t rc = esp_nimble_hci_init();
+    // Initialize the ESP BLE controller, HCI transport, and NimBLE host.
+    esp_err_t rc = nimble_port_init();
     if (rc != ESP_OK) {
-        ESP_LOGE(TAG, "HCI init failed: %d", rc);
+        ESP_LOGE(TAG, "NimBLE init failed: %d", rc);
         return rc;
     }
-
-    nimble_port_init();
 
     // Initialize GAP and GATT services
     ble_svc_gap_init();
@@ -652,10 +806,11 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
     // Set appearance (0x0300 = generic display)
     ble_svc_gap_device_appearance_set(0x0300);
 
-    // Configure security (Just Works, bonding)
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    // A displayable, random passkey is entered on the phone. Pairing is gated
+    // by a local pairing window, and authenticated links are required for data.
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP;
     ble_hs_cfg.sm_bonding = 1;
-    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_mitm = 1;
     ble_hs_cfg.sm_sc = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
@@ -665,8 +820,16 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
     ble_hs_cfg.sync_cb = NULL;
     ble_hs_cfg.reset_cb = NULL;
 
+    // Pairing remains closed until an explicit local button gesture.
+    s_pairing_window_timer = xTimerCreate("pair_window",
+        pdMS_TO_TICKS(BLE_PAIRING_WINDOW_SECONDS * 1000U), pdFALSE, NULL,
+        ble_pairing_window_expired);
+    if (!s_pairing_window_timer) {
+        return ESP_ERR_NO_MEM;
+    }
+
     // Start NimBLE host task
-    nimble_port_freertos_init(NULL);
+    nimble_port_freertos_init(ble_host_task);
 
     // Start TX task
     s_tx_running = true;
@@ -678,6 +841,37 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
 
 esp_err_t ble_service_start_advertising(void) {
     ble_advertise();
+    return ESP_OK;
+}
+
+esp_err_t ble_service_open_pairing_window(void) {
+    if (s_ble_state != BLE_STATE_DISCONNECTED || s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Fail closed before any destructive bond removal if the local display is
+    // not operational. This operation is reachable only from a physical event.
+    if (display_show_pairing_prompt(false, 0,
+                                    BLE_PAIRING_WINDOW_SECONDS) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    int rc = ble_store_clear();
+    if (rc != 0) {
+        display_show_disconnected();
+        ESP_LOGE(TAG, "Could not clear stale BLE bonds for local recovery: %d", rc);
+        return ESP_FAIL;
+    }
+    s_pairing_window_open = true;
+    s_pairing_code_visible = false;
+    s_current_passkey = 0;
+    if (!s_pairing_window_timer ||
+        xTimerChangePeriod(s_pairing_window_timer,
+            pdMS_TO_TICKS(BLE_PAIRING_WINDOW_SECONDS * 1000U), 0) != pdPASS) {
+        s_pairing_window_open = false;
+        display_show_disconnected();
+        return ESP_FAIL;
+    }
+    ble_advertise();
+    ESP_LOGI(TAG, "Local BLE pairing/recovery window opened");
     return ESP_OK;
 }
 
@@ -759,7 +953,8 @@ esp_err_t ble_service_send_firmware_version(void) {
 
 esp_err_t ble_service_queue_frame(const uint8_t *frame, uint16_t frame_len,
                                   uint8_t sequence, bool wait_for_ack) {
-    if (!frame || frame_len > BLE_MAX_FRAME_SIZE) {
+    if (!frame || frame_len < PROTOCOL_MIN_FRAME_SIZE ||
+        frame_len > BLE_MAX_FRAME_SIZE || !s_frame_queue) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -820,7 +1015,6 @@ esp_err_t ble_service_deinit(void) {
 
     nimble_port_stop();
     nimble_port_deinit();
-    esp_nimble_hci_deinit();
 
     return ESP_OK;
 }

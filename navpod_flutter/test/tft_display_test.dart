@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:navpod/core/models.dart';
 import 'package:navpod/features/simulation/sample_route.dart';
 import 'package:navpod/widgets/tft_display.dart';

@@ -77,4 +77,29 @@ void main() {
     expect(routes.first.maneuvers.last.type, ManeuverType.arrive);
     expect(routes.first.maneuvers.last.street, 'Destination Road');
   });
+
+  test('rejects malformed route coordinates and bounds response size', () async {
+    final client = MockClient((_) async => http.Response(
+      jsonEncode({'routes': [
+        {..._route(1200, 240), 'geometry': {'type': 'LineString', 'coordinates': [[77.5, 12.9]]}}
+      ]}), 200));
+    final repository = MapboxRepository(client, 'pk.test');
+    const origin = Place(id: 'o', name: 'O', address: 'India', point: GeoPoint(12.9716, 77.5946));
+    const destination = Place(id: 'd', name: 'D', address: 'India', point: GeoPoint(12.9816, 77.6046));
+    await expectLater(repository.routes(origin, destination, const NavSettings()),
+        throwsFormatException);
+  });
+
+  test('Mapbox error does not expose the token through exception text', () async {
+    final client = MockClient((_) async => http.Response('denied', 401));
+    final repository = MapboxRepository(client, 'pk.test-sensitive-marker');
+    const origin = Place(id: 'o', name: 'O', address: 'India', point: GeoPoint(12.9716, 77.5946));
+    const destination = Place(id: 'd', name: 'D', address: 'India', point: GeoPoint(12.9816, 77.6046));
+    try {
+      await repository.routes(origin, destination, const NavSettings());
+      fail('Expected a map service error');
+    } catch (error) {
+      expect(error.toString(), isNot(contains('pk.test-sensitive-marker')));
+    }
+  });
 }

@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../core/app_controller.dart';
 import '../../core/app_theme.dart';
 import '../../core/models.dart';
@@ -87,31 +89,33 @@ class SettingsScreen extends ConsumerWidget {
               value: settings.avoidTolls,
               onChanged: (v) => update(settings.copyWith(avoidTolls: v)),
             ),
-          ]),
-          const _Label('DEVELOPMENT'),
-          _SettingsGroup(children: [
-            SwitchListTile(
-              title: const Text('Navigation Simulation'),
-              subtitle: const Text('Test GPS routes without riding'),
-              value: settings.simulation,
-              onChanged: (v) => update(settings.copyWith(simulation: v)),
-            ),
-            SwitchListTile(
-              title: const Text('Developer Mode'),
-              value: settings.developerMode,
-              onChanged: (v) => update(settings.copyWith(developerMode: v)),
-            ),
-            SwitchListTile(
-              title: const Text('BLE Debug'),
-              value: settings.bleDebug,
-              onChanged: (v) => update(settings.copyWith(bleDebug: v)),
-            ),
             SwitchListTile(
               title: const Text('Auto Reconnect'),
               value: settings.autoReconnect,
               onChanged: (v) => update(settings.copyWith(autoReconnect: v)),
             ),
           ]),
+          if (kDebugMode) ...[
+            const _Label('DEVELOPMENT'),
+            _SettingsGroup(children: [
+              SwitchListTile(
+                title: const Text('Navigation Simulation'),
+                subtitle: const Text('Test GPS routes without riding'),
+                value: settings.simulation,
+                onChanged: (v) => update(settings.copyWith(simulation: v)),
+              ),
+              SwitchListTile(
+                title: const Text('Developer Mode'),
+                value: settings.developerMode,
+                onChanged: (v) => update(settings.copyWith(developerMode: v)),
+              ),
+              SwitchListTile(
+                title: const Text('BLE Debug'),
+                value: settings.bleDebug,
+                onChanged: (v) => update(settings.copyWith(bleDebug: v)),
+              ),
+            ]),
+          ],
           const _Label('MAPBOX · INDIA'),
           _SettingsGroup(children: [
             Padding(

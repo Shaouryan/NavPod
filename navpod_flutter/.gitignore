@@ -14,3 +14,8 @@ ios/Runner.xcworkspace/xcuserdata/
 **/*.keystore
 **/*.jks
 **/*.p12
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*.key

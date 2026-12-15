@@ -128,6 +128,13 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks);
 esp_err_t ble_service_start_advertising(void);
 
 /**
+ * Open a short, physical-presence pairing/recovery window. Call only from a
+ * confirmed local button action. This clears stored bonds so an owner who used
+ * Forget can pair again; the user must enter the passkey shown on the display.
+ */
+esp_err_t ble_service_open_pairing_window(void);
+
+/**
  * @brief Stop BLE advertising
  *
  * @return ESP_OK on success, error code on failure

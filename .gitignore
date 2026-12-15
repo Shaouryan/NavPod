@@ -1,7 +1,17 @@
 build/
+dist/
+node_modules/
 .pio/
 sdkconfig
 sdkconfig.old
 compile_commands.json
 .DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
 .vscode/settings.json

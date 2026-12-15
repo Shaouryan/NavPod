@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:battery_plus/battery_plus.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
+import 'package:material_ui/material_ui.dart';
+
 import '../../core/app_controller.dart';
 import '../../core/geo.dart';
 import '../../core/models.dart';
@@ -149,7 +151,7 @@ class _RouteMapState extends State<_RouteMap> {
     final route = widget.route;
     final center = widget.snapshot.position;
     try {
-      await map.style.addSource(mapbox.GeoJsonSource(
+      await map.addSource(mapbox.GeoJsonSource(
         id: 'qunav-route',
         data: jsonEncode({
           'type': 'Feature',
@@ -162,18 +164,18 @@ class _RouteMapState extends State<_RouteMap> {
         }),
       ));
       // A broad, translucent stroke under the route gives it a restrained glow.
-      await map.style.addLayer(mapbox.LineLayer(
+      await map.addLayer(mapbox.LineLayer(
         id: 'qunav-route-glow',
         sourceId: 'qunav-route',
-        lineColor: const Color(0x44c8ff00).value,
+        lineColor: const Color(0x44c8ff00).toARGB32(),
         lineWidth: 14,
         lineCap: mapbox.LineCap.ROUND,
         lineJoin: mapbox.LineJoin.ROUND,
       ));
-      await map.style.addLayer(mapbox.LineLayer(
+      await map.addLayer(mapbox.LineLayer(
         id: 'qunav-route-line',
         sourceId: 'qunav-route',
-        lineColor: _lime.value,
+        lineColor: _lime.toARGB32(),
         lineWidth: 6,
         lineCap: mapbox.LineCap.ROUND,
         lineJoin: mapbox.LineJoin.ROUND,
