@@ -110,7 +110,7 @@ export async function searchPlaces(query: string): Promise<Place[]> {
 export async function planRoute(origin: Place, destination: Place, settings: Settings): Promise<Route> {
   if (settings.mapboxToken.trim()) {
     try { return await planMapbox(origin, destination, settings); }
-    catch (error) { console.warn('Mapbox routing failed; trying Valhalla.', error); }
+    catch { /* Do not log a request exception: it can contain the tokenized URL. */ }
   }
   const body = {
     locations: [{ lat: origin.coordinate.lat, lon: origin.coordinate.lng }, { lat: destination.coordinate.lat, lon: destination.coordinate.lng }],

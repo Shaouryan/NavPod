@@ -578,6 +578,60 @@ esp_err_t display_show_disconnected(void) {
     return ESP_OK;
 }
 
+esp_err_t display_show_pairing_prompt(bool passkey_visible, uint32_t passkey,
+                                      uint32_t seconds_remaining) {
+    if (!s_tft) return ESP_ERR_INVALID_STATE;
+    if (passkey > 999999) return ESP_ERR_INVALID_ARG;
+
+    const display_driver_t *drv = &s_tft_driver;
+    const int16_t width = drv->width();
+    const int16_t height = drv->height();
+    drv->fill_screen(COLOR_BLACK);
+    const char *title = passkey_visible ? "PAIRING CODE" : "PAIRING WINDOW";
+    int16_t text_width, text_height;
+    drv->get_text_bounds(title, 1, &text_width, &text_height);
+    drv->draw_string((width - text_width) / 2, height / 4, title,
+                     COLOR_CYAN, COLOR_BLACK, 1);
+
+    if (passkey_visible) {
+        char code[7];
+        snprintf(code, sizeof(code), "%06lu", (unsigned long)passkey);
+        drv->get_text_bounds(code, 3, &text_width, &text_height);
+        drv->draw_string((width - text_width) / 2, height / 2 - text_height / 2,
+                         code, COLOR_WHITE, COLOR_BLACK, 3);
+        const char *instruction = "Enter on phone";
+        drv->get_text_bounds(instruction, 1, &text_width, &text_height);
+        drv->draw_string((width - text_width) / 2, (height * 3) / 4,
+                         instruction, COLOR_LIGHT_GRAY, COLOR_BLACK, 1);
+    } else {
+        const char *instruction = "Connect phone now";
+        drv->get_text_bounds(instruction, 1, &text_width, &text_height);
+        drv->draw_string((width - text_width) / 2, height / 2,
+                         instruction, COLOR_WHITE, COLOR_BLACK, 1);
+        char expiry[24];
+        snprintf(expiry, sizeof(expiry), "Expires in %lu sec",
+                 (unsigned long)seconds_remaining);
+        drv->get_text_bounds(expiry, 1, &text_width, &text_height);
+        drv->draw_string((width - text_width) / 2, height / 2 + 22,
+                         expiry, COLOR_LIGHT_GRAY, COLOR_BLACK, 1);
+    }
+    return drv->flush();
+}
+
+esp_err_t display_show_pairing_complete(void) {
+    if (!s_tft) return ESP_ERR_INVALID_STATE;
+    const display_driver_t *drv = &s_tft_driver;
+    const int16_t width = drv->width();
+    const int16_t height = drv->height();
+    drv->fill_screen(COLOR_BLACK);
+    const char *message = "PAIRING COMPLETE";
+    int16_t text_width, text_height;
+    drv->get_text_bounds(message, 1, &text_width, &text_height);
+    drv->draw_string((width - text_width) / 2, (height - text_height) / 2,
+                     message, COLOR_GREEN, COLOR_BLACK, 1);
+    return drv->flush();
+}
+
 esp_err_t display_show_battery_low(uint8_t battery_pct) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
 

@@ -22,7 +22,7 @@ add_compile_options(
 set(CMAKE_BUILD_TYPE Debug)
 
 # Include directories
-include_directories(${CMAKE_SOURCE_DIR}/../main)
+include_directories(${CMAKE_SOURCE_DIR}/../main ${CMAKE_CURRENT_SOURCE_DIR}/host_stubs)
 
 # Test executable
 add_executable(test_protocol

@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../../core/models.dart';
 import '../../core/permissions.dart';
@@ -33,6 +34,7 @@ class BleRepository {
   bool _manualDisconnect = false, _pumping = false, _autoReconnect = true;
   String? _displayName;
   int _sequence = 0, _reconnectAttempts = 0;
+  static const _maxQueuedWrites = 32;
 
   Stream<DeviceSnapshot> get state => _state.stream;
   Stream<List<ScanResult>> get results => _results.stream;
@@ -117,6 +119,7 @@ class BleRepository {
       return;
     }
     _navigation = null;
+    _failPendingAndQueued(StateError('BLE connection closed'));
     await _cancelCharacteristicSubscriptions();
     _telemetryTimer?.cancel();
     _keepAliveTimer?.cancel();
@@ -245,8 +248,10 @@ class BleRepository {
           pending?.completeError(
               StateError('NavPod rejected packet ${packet.sequence}'));
         }
-      } else if (packet.type == packetTypeIds[PacketType.battery] &&
-          packet.payload.isNotEmpty) {
+      } else if (packet.type == packetTypeIds[PacketType.battery]) {
+        if (packet.payload.length != 1 || packet.payload.first > 100) {
+          throw const FormatException('Malformed battery packet');
+        }
         _emit(_snapshot.copyWith(battery: packet.payload.first));
       }
     } on FormatException catch (error) {
@@ -265,6 +270,9 @@ class BleRepository {
   }
 
   Future<void> _enqueueBytes(List<int> bytes, int sequence) {
+    if (_queue.length >= _maxQueuedWrites) {
+      throw StateError('BLE command queue is full');
+    }
     final completer = Completer<void>();
     _queue.add(_QueuedWrite(Uint8List.fromList(bytes), sequence, completer));
     _pump();
@@ -285,6 +293,9 @@ class BleRepository {
           if (characteristic == null || !(_device?.isConnected ?? false))
             throw StateError('NavPod is not connected');
           for (var attempt = 0; attempt < 3; attempt++) {
+            if (!(_device?.isConnected ?? false)) {
+              throw StateError('NavPod disconnected during command delivery');
+            }
             final ack = Completer<void>();
             _pendingAck[item.sequence] = ack;
             await characteristic.write(item.bytes,
@@ -308,7 +319,22 @@ class BleRepository {
     _pumping = false;
   }
 
+
+  void _failPendingAndQueued(Object error) {
+    for (final pending in _pendingAck.values) {
+      if (!pending.isCompleted) pending.completeError(error);
+    }
+    _pendingAck.clear();
+    while (_queue.isNotEmpty) {
+      final queued = _queue.removeFirst();
+      if (!queued.completer.isCompleted) queued.completer.completeError(error);
+    }
+  }
+
   Future<void> connectSimulation() async {
+    if (!kDebugMode) {
+      throw StateError('The BLE simulator is available only in debug builds.');
+    }
     _manualDisconnect = false;
     _emit(const DeviceSnapshot(
         connection: DeviceConnection.connected,
@@ -345,19 +371,22 @@ class BleRepository {
         rssi: null));
   }
 
-  Future<void> forget() async {
+  Future<bool> forget() async {
     final device = _device;
     await disconnect();
+    var phoneBondRemovalRequested = false;
     if (Platform.isAndroid && device != null && device.isConnected == false) {
       try {
         await device.removeBond();
+        phoneBondRemovalRequested = true;
       } catch (_) {
-        // The OS can reject bond removal; the app still clears its connection.
+        // Keep cleanup local, but let the UI explain that OS unpairing needs care.
       }
     }
     _device = null;
     _displayName = null;
     _emit(const DeviceSnapshot());
+    return phoneBondRemovalRequested;
   }
 
   Future<void> dispose() async {
@@ -365,9 +394,7 @@ class BleRepository {
     await _scanSubscription?.cancel();
     await _connectionSubscription?.cancel();
     await _cancelCharacteristicSubscriptions();
-    for (final pending in _pendingAck.values) {
-      pending.completeError(StateError('BLE repository disposed'));
-    }
+    _failPendingAndQueued(StateError('BLE repository disposed'));
     await _state.close();
     await _results.close();
     await _logs.close();

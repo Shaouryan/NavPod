@@ -494,6 +494,15 @@ static void button_event_callback(button_id_t btn_id, button_event_t event, uint
                     s_brightness += 10;
                     display_set_brightness(s_brightness);
                 }
+            } else if (event == BTN_EVENT_LONG_PRESS &&
+                       !ble_service_is_connected()) {
+                // Physical-presence owner recovery; window is short and
+                // pairing passkey is shown only on the device display.
+                esp_err_t pairing_rc = ble_service_open_pairing_window();
+                if (pairing_rc != ESP_OK) {
+                    ESP_LOGW(TAG, "Could not open local pairing window: %s",
+                             esp_err_to_name(pairing_rc));
+                }
             }
             break;
 

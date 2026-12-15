@@ -138,7 +138,8 @@ extern "C" {
 // BLE device name
 #define BLE_DEVICE_NAME "NavPod"
 
-// BLE security: Just Works pairing with bonding (MITM not required for display-only device)
+// BLE owner pairing: display-only passkey; authenticated pairing is required.
+// The application must expose the code only during its local recovery window.
 #define BLE_SM_IO_CAP       BLE_SM_IO_CAP_DISP_ONLY
 #define BLE_SM_MITM         0
 #define BLE_SM_BONDING      1
@@ -307,28 +308,23 @@ typedef enum {
 #define FIRMWARE_VERSION_STRING "1.0.0"
 
 // ============================================================================
-// BUTTON TYPES
+// BUTTON EVENT TYPES
 // ============================================================================
 
-/**
- * @brief Button ID enumeration
- */
 typedef enum {
-    BTN_ID_NONE     = 0,   // No button
-    BTN_ID_POWER    = 1,   // Power button
-    BTN_ID_PREV     = 2,   // Previous Page button
-    BTN_ID_NEXT     = 3    // Next Page button
-} button_id_t;
-
-/**
- * @brief Button event enumeration
- */
-typedef enum {
-    BTN_EVENT_NONE         = 0,   // No event
-    BTN_EVENT_SHORT_PRESS  = 1,   // Short press (debounce time)
-    BTN_EVENT_LONG_PRESS   = 2,   // Long press (> long_press_ms)
-    BTN_EVENT_DOUBLE_CLICK = 3    // Double click (within double_click_ms window)
+    BTN_EVENT_NONE = 0,
+    BTN_EVENT_SHORT_PRESS,
+    BTN_EVENT_LONG_PRESS,
+    BTN_EVENT_DOUBLE_CLICK,
+    BTN_EVENT_HOLD
 } button_event_t;
+
+typedef enum {
+    BTN_ID_NONE = 0,
+    BTN_ID_POWER,
+    BTN_ID_PREV,
+    BTN_ID_NEXT
+} button_id_t;
 
 // ============================================================================
 // BOARD INITIALIZATION

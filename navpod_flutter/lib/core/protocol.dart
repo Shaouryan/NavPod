@@ -74,6 +74,18 @@ int crc16(List<int> bytes) {
 
 Uint8List frame(PacketType type, int sequence,
     [List<int> payload = const [], int version = 2]) {
+  if (payload.any((byte) => byte < 0 || byte > 255)) {
+    throw ArgumentError.value(payload, 'payload', 'Payload bytes must be unsigned octets');
+  }
+  if (payload.length > 237) {
+    throw ArgumentError.value(payload.length, 'payload', 'Exceeds BLE frame limit');
+  }
+  if (sequence < 0 || sequence > 255) {
+    throw RangeError.range(sequence, 0, 255, 'sequence');
+  }
+  if (version != 1 && version != 2) {
+    throw ArgumentError.value(version, 'version', 'Unsupported protocol version');
+  }
   final data = ByteData(10 + payload.length);
   final result = data.buffer.asUint8List();
   result
@@ -117,20 +129,51 @@ Uint8List encodeNavigation(NavPacket packet, int sequence) {
 }
 
 WireFrame decodeFrame(List<int> bytes) {
-  if (bytes.length < 10 || bytes[0] != 0x4e || bytes[1] != 0x50)
+  if (bytes.any((byte) => byte < 0 || byte > 255))
+    throw const FormatException('Invalid byte value');
+  if (bytes.length < 10 || bytes.length > 247 || bytes[0] != 0x4e || bytes[1] != 0x50)
     throw const FormatException('Invalid NavPod sync');
   final version = bytes[2];
+  if (bytes[4] != 0) throw const FormatException('Reserved flags must be zero');
+  if (bytes[3] < 1 || bytes[3] > 12)
+    throw const FormatException('Unknown packet type');
   if (version != 1 && version != 2)
     throw FormatException('Unsupported protocol v$version');
   final data = ByteData.sublistView(Uint8List.fromList(bytes));
   final length = data.getUint16(6, Endian.little);
-  if (bytes.length != length + 10)
+  if (length > 237 || bytes.length != length + 10)
     throw const FormatException('Truncated packet');
   if (data.getUint16(8 + length, Endian.little) !=
       crc16(bytes.sublist(2, 8 + length)))
     throw const FormatException('CRC mismatch');
-  return WireFrame(version, bytes[3], bytes[5],
-      Uint8List.fromList(bytes.sublist(8, 8 + length)));
+  final payload = Uint8List.fromList(bytes.sublist(8, 8 + length));
+  switch (bytes[3]) {
+    case 2: // Battery
+      if (payload.length != 1 || payload.first > 100)
+        throw const FormatException('Malformed battery packet');
+      break;
+    case 3: // Status
+      if (payload.length != 9 || payload.first > 100)
+        throw const FormatException('Malformed status packet');
+      break;
+    case 4: // Heartbeat
+      if (payload.length != 1)
+        throw const FormatException('Malformed heartbeat');
+      break;
+    case 5: // ACK
+      if (payload.length != 1 || payload.first > 1)
+        throw const FormatException('Malformed acknowledgement');
+      break;
+    case 8: // Configuration
+      if (payload.length != 2 || payload[0] > 100 || payload[1] > 1)
+        throw const FormatException('Malformed configuration');
+      break;
+    case 11: // Phone battery
+      if (payload.length != 1 || payload.first > 100)
+        throw const FormatException('Malformed phone battery');
+      break;
+  }
+  return WireFrame(version, bytes[3], bytes[5], payload);
 }
 
 NavPacket decodeNavigation(List<int> bytes) {
@@ -138,7 +181,10 @@ NavPacket decodeNavigation(List<int> bytes) {
   if (f.type != 1) throw const FormatException('Not navigation');
   final d = ByteData.sublistView(f.payload);
   if (f.version == 1) {
-    if (f.payload.length < 8 || f.payload.length < 8 + d.getUint8(7))
+    if (f.payload.length < 5)
+      throw const FormatException('Malformed v1 packet');
+    final streetLength = d.getUint8(4);
+    if (streetLength > 31 || f.payload.length != 5 + streetLength)
       throw const FormatException('Malformed v1 packet');
     const legacyDirections = [
       ManeuverType.straight,
@@ -154,29 +200,40 @@ NavPacket decodeNavigation(List<int> bytes) {
       ManeuverType.arrive,
       ManeuverType.depart
     ];
+    final battery = d.getUint8(3);
+    if (d.getUint8(0) >= legacyDirections.length || battery > 100)
+      throw const FormatException('Invalid v1 navigation field');
     return NavPacket(
-        direction: legacyDirections[d.getUint8(0).clamp(0, 11).toInt()],
+        direction: legacyDirections[d.getUint8(0)],
         turnDistance: d.getUint16(1, Endian.little),
         heading: 0,
         speedKph: 0,
         remainingDistance: d.getUint16(1, Endian.little),
         arrived: false,
-        deviceBattery: d.getUint8(6),
+        deviceBattery: battery,
         phoneBattery: 0,
-        street: utf8.decode(f.payload.sublist(8, 8 + d.getUint8(7))));
+        street: utf8.decode(f.payload.sublist(5, 5 + streetLength)));
   }
-  if (f.payload.length < 17 || f.payload.length < 17 + d.getUint8(16))
+  if (f.payload.length < 17 || f.payload.length != 17 + d.getUint8(16))
     throw const FormatException('Malformed v2 packet');
+  final maneuver = d.getUint8(0);
+  final heading = d.getUint16(5, Endian.little);
+  final arrived = d.getUint8(13);
+  final deviceBattery = d.getUint8(14), phoneBattery = d.getUint8(15);
+  if (maneuver >= ManeuverType.values.length || heading > 3599 ||
+      arrived > 1 || deviceBattery > 100 || phoneBattery > 100 ||
+      d.getUint8(16) > 31) {
+    throw const FormatException('Invalid navigation field');
+  }
   return NavPacket(
-      direction: ManeuverType.values[
-          d.getUint8(0).clamp(0, ManeuverType.values.length - 1).toInt()],
+      direction: ManeuverType.values[maneuver],
       turnDistance: d.getUint32(1, Endian.little),
-      heading: d.getUint16(5, Endian.little) / 10,
+      heading: heading / 10,
       speedKph: d.getUint16(7, Endian.little) / 10,
       remainingDistance: d.getUint32(9, Endian.little),
-      arrived: d.getUint8(13) == 1,
-      deviceBattery: d.getUint8(14),
-      phoneBattery: d.getUint8(15),
+      arrived: arrived == 1,
+      deviceBattery: deviceBattery,
+      phoneBattery: phoneBattery,
       street: utf8.decode(f.payload.sublist(17, 17 + d.getUint8(16))));
 }
 
