@@ -9,9 +9,8 @@ idf_component_register(
         "buttons.c"
     INCLUDE_DIRS
         "."
-        "/Users/shaouryan/components/TFT_eSPI"
-        "/Users/shaouryan/esp/esp-idf/components/bt/host/nimble/esp-hci/include"
     REQUIRES
+        TFT_eSPI
         nvs_flash
         esp_common
         esp_hw_support
@@ -19,7 +18,6 @@ idf_component_register(
         freertos
         log
         bt
-        esp_bt
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_spi

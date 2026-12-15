@@ -16,7 +16,7 @@
 #include <freertos/timers.h>
 #include <esp_log.h>
 #include <esp_system.h>
-#include <esp_nimble_hci.h>
+#include <esp_random.h>
 #include <nimble/nimble_port.h>
 #include <nimble/nimble_port_freertos.h>
 #include <host/ble_hs.h>
@@ -541,7 +541,7 @@ static void ble_advertise(void) {
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
     adv_params.itvl_min = BLE_GAP_ADV_ITVL_MS(30);
     adv_params.itvl_max = BLE_GAP_ADV_ITVL_MS(60);
-    adv_params.channel_map = BLE_GAP_ADV_CHANNEL_ALL;
+    adv_params.channel_map = BLE_GAP_ADV_DFLT_CHANNEL_MAP;
     adv_params.filter_policy = BLE_HCI_ADV_FILT_NONE;
     adv_params.high_duty_cycle = 0;
 
@@ -753,6 +753,11 @@ static void ble_tx_task(void *param) {
 // PUBLIC API IMPLEMENTATION
 // ============================================================================
 
+static void ble_host_task(void *param) {
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
 esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
     if (callbacks) {
         memcpy(&s_callbacks, callbacks, sizeof(ble_callbacks_t));
@@ -771,14 +776,12 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
         return ESP_ERR_NO_MEM;
     }
 
-    // Initialize NimBLE
-    esp_err_t rc = esp_nimble_hci_init();
+    // Initialize the ESP BLE controller, HCI transport, and NimBLE host.
+    esp_err_t rc = nimble_port_init();
     if (rc != ESP_OK) {
-        ESP_LOGE(TAG, "HCI init failed: %d", rc);
+        ESP_LOGE(TAG, "NimBLE init failed: %d", rc);
         return rc;
     }
-
-    nimble_port_init();
 
     // Initialize GAP and GATT services
     ble_svc_gap_init();
@@ -826,7 +829,7 @@ esp_err_t ble_service_init(const ble_callbacks_t *callbacks) {
     }
 
     // Start NimBLE host task
-    nimble_port_freertos_init(NULL);
+    nimble_port_freertos_init(ble_host_task);
 
     // Start TX task
     s_tx_running = true;
@@ -1012,7 +1015,6 @@ esp_err_t ble_service_deinit(void) {
 
     nimble_port_stop();
     nimble_port_deinit();
-    esp_nimble_hci_deinit();
 
     return ESP_OK;
 }

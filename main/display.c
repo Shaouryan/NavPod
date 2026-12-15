@@ -67,59 +67,58 @@ static esp_err_t display_tft_init(void) {
 
     ESP_LOGI(TAG, "Initializing ST7735R display via TFT_eSPI");
 
-    // Allocate TFT_eSPI instance
-    s_tft = malloc(sizeof(TFT_eSPI));
+    // Allocate and initialize TFT_eSPI instance defaults
+    s_tft = TFT_eSPI_new();
     if (!s_tft) {
         ESP_LOGE(TAG, "Failed to allocate TFT_eSPI instance");
         return ESP_ERR_NO_MEM;
     }
-    memset(s_tft, 0, sizeof(TFT_eSPI));
 
     // Check if pins are configured
     if (!board_pin_valid(PIN_TFT_SCK) || !board_pin_valid(PIN_TFT_MOSI) ||
         !board_pin_valid(PIN_TFT_CS) || !board_pin_valid(PIN_TFT_DC)) {
         ESP_LOGE(TAG, "Display pins not configured in board_config.h");
-        free(s_tft);
+        TFT_eSPI_delete(s_tft);
         s_tft = NULL;
         return ESP_ERR_NOT_FOUND;
     }
 
     // Configure TFT_eSPI pins
-    s_tft->SPI_SCK  = PIN_TFT_SCK;
-    s_tft->SPI_MOSI = PIN_TFT_MOSI;
-    s_tft->SPI_MISO = board_pin_valid(PIN_TFT_MISO) ? PIN_TFT_MISO : -1;
-    s_tft->SPI_CS   = PIN_TFT_CS;
-    s_tft->SPI_DC   = PIN_TFT_DC;
-    s_tft->RST      = board_pin_valid(PIN_TFT_RST) ? PIN_TFT_RST : -1;
+    s_tft->spi_sck  = PIN_TFT_SCK;
+    s_tft->spi_mosi = PIN_TFT_MOSI;
+    s_tft->spi_miso = board_pin_valid(PIN_TFT_MISO) ? PIN_TFT_MISO : GPIO_NUM_NC;
+    s_tft->spi_cs   = PIN_TFT_CS;
+    s_tft->spi_dc   = PIN_TFT_DC;
+    s_tft->rst_pin  = board_pin_valid(PIN_TFT_RST) ? PIN_TFT_RST : GPIO_NUM_NC;
 
     // Display parameters
     s_tft->width  = TFT_WIDTH;
     s_tft->height = TFT_HEIGHT;
 
     // Initialize TFT_eSPI
-    esp_err_t err = s_tft->init();
+    esp_err_t err = TFT_eSPI_init(s_tft);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "TFT_eSPI init failed: %d", err);
-        free(s_tft);
+        TFT_eSPI_delete(s_tft);
         s_tft = NULL;
         return err;
     }
 
     // ST7735R-specific configuration
     // TFT_eSPI handles most of this via the driver selection
-    s_tft->setRotation(s_rotation);
-    s_tft->fillScreen(COLOR_BLACK);
+    TFT_eSPI_setRotation(s_tft, s_rotation);
+    TFT_eSPI_fillScreen(s_tft, COLOR_BLACK);
 
     // Set color order if needed
 #if ST7735R_INVERT_COLORS
-    s_tft->invertDisplay(true);
+    TFT_eSPI_invertDisplay(s_tft, true);
 #endif
 
     // Set column/row offsets if needed
     if (ST7735R_OFFSET_X != 0 || ST7735R_OFFSET_Y != 0) {
-        s_tft->setAddrWindow(ST7735R_OFFSET_X, ST7735R_OFFSET_Y,
-                             TFT_WIDTH + ST7735R_OFFSET_X - 1,
-                             TFT_HEIGHT + ST7735R_OFFSET_Y - 1);
+        TFT_eSPI_setAddrWindow(s_tft, ST7735R_OFFSET_X, ST7735R_OFFSET_Y,
+                               TFT_WIDTH + ST7735R_OFFSET_X - 1,
+                               TFT_HEIGHT + ST7735R_OFFSET_Y - 1);
     }
 
     // Initialize backlight PWM if pin is configured
@@ -151,9 +150,9 @@ static esp_err_t drv_init(void) {
 
 static esp_err_t drv_deinit(void) {
     if (s_tft) {
-        s_tft->writecommand(ST7735_DISPOFF);
-        s_tft->writecommand(ST7735_SLPIN);
-        free(s_tft);
+        TFT_eSPI_writecommand(s_tft, ST7735_DISPOFF);
+        TFT_eSPI_writecommand(s_tft, ST7735_SLPIN);
+        TFT_eSPI_delete(s_tft);
         s_tft = NULL;
     }
     if (board_pin_valid(PIN_TFT_BL)) {
@@ -167,99 +166,99 @@ static esp_err_t drv_set_rotation(uint8_t rotation) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
     if (rotation > 3) return ESP_ERR_INVALID_ARG;
     s_rotation = rotation;
-    s_tft->setRotation(rotation);
+    TFT_eSPI_setRotation(s_tft, rotation);
     return ESP_OK;
 }
 
 static esp_err_t drv_fill_screen(display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->fillScreen(color);
+    TFT_eSPI_fillScreen(s_tft, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_pixel(int16_t x, int16_t y, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawPixel(x, y, color);
+    TFT_eSPI_drawPixel(s_tft, x, y, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_hline(int16_t x, int16_t y, int16_t w, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawFastHLine(x, y, w, color);
+    TFT_eSPI_drawFastHLine(s_tft, x, y, w, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_vline(int16_t x, int16_t y, int16_t h, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawFastVLine(x, y, h, color);
+    TFT_eSPI_drawFastVLine(s_tft, x, y, h, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_fill_rect(int16_t x, int16_t y, int16_t w, int16_t h, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->fillRect(x, y, w, h, color);
+    TFT_eSPI_fillRect(s_tft, x, y, w, h, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_rect(int16_t x, int16_t y, int16_t w, int16_t h, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawRect(x, y, w, h, color);
+    TFT_eSPI_drawRect(s_tft, x, y, w, h, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_circle(int16_t x0, int16_t y0, int16_t r, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawCircle(x0, y0, r, color);
+    TFT_eSPI_drawCircle(s_tft, x0, y0, r, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_fill_circle(int16_t x0, int16_t y0, int16_t r, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->fillCircle(x0, y0, r, color);
+    TFT_eSPI_fillCircle(s_tft, x0, y0, r, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_triangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
                                    int16_t x2, int16_t y2, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->drawTriangle(x0, y0, x1, y1, x2, y2, color);
+    TFT_eSPI_drawTriangle(s_tft, x0, y0, x1, y1, x2, y2, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_fill_triangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
                                    int16_t x2, int16_t y2, display_color_t color) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->fillTriangle(x0, y0, x1, y1, x2, y2, color);
+    TFT_eSPI_fillTriangle(s_tft, x0, y0, x1, y1, x2, y2, color);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_char(int16_t x, int16_t y, char c, display_color_t color,
                                display_color_t bg, uint8_t size) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
-    s_tft->setTextColor(color, bg);
-    s_tft->setTextSize(size);
-    s_tft->setCursor(x, y);
-    s_tft->write(c);
+    TFT_eSPI_setTextColor(s_tft, color, bg);
+    TFT_eSPI_setTextSize(s_tft, size);
+    TFT_eSPI_setCursor(s_tft, x, y);
+    TFT_eSPI_write(s_tft, c);
     return ESP_OK;
 }
 
 static esp_err_t drv_draw_string(int16_t x, int16_t y, const char *str,
                                  display_color_t color, display_color_t bg, uint8_t size) {
     if (!s_tft || !str) return ESP_ERR_INVALID_ARG;
-    s_tft->setTextColor(color, bg);
-    s_tft->setTextSize(size);
-    s_tft->setCursor(x, y);
-    s_tft->print(str);
+    TFT_eSPI_setTextColor(s_tft, color, bg);
+    TFT_eSPI_setTextSize(s_tft, size);
+    TFT_eSPI_setCursor(s_tft, x, y);
+    TFT_eSPI_print(s_tft, str);
     return ESP_OK;
 }
 
 static esp_err_t drv_get_text_bounds(const char *str, uint8_t size,
                                      int16_t *width, int16_t *height) {
     if (!s_tft || !str || !width || !height) return ESP_ERR_INVALID_ARG;
-    s_tft->setTextSize(size);
+    TFT_eSPI_setTextSize(s_tft, size);
     int16_t x1, y1;
     uint16_t w, h;
-    s_tft->getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
+    TFT_eSPI_getTextBounds(s_tft, str, 0, 0, &x1, &y1, &w, &h);
     *width = w;
     *height = h;
     return ESP_OK;
@@ -279,10 +278,10 @@ static esp_err_t drv_set_brightness(uint8_t brightness) {
 static esp_err_t drv_set_power(bool on) {
     if (!s_tft) return ESP_ERR_INVALID_STATE;
     if (on) {
-        s_tft->writecommand(ST7735_DISPON);
+        TFT_eSPI_writecommand(s_tft, ST7735_DISPON);
         drv_set_brightness(s_brightness);
     } else {
-        s_tft->writecommand(ST7735_DISPOFF);
+        TFT_eSPI_writecommand(s_tft, ST7735_DISPOFF);
         if (board_pin_valid(PIN_TFT_BL)) {
             ledc_set_duty(s_bl_channel.speed_mode, s_bl_channel.channel, 0);
             ledc_update_duty(s_bl_channel.speed_mode, s_bl_channel.channel);
@@ -297,17 +296,17 @@ static esp_err_t drv_flush(void) {
 }
 
 static int16_t drv_width(void) {
-    return s_tft ? s_tft->width() : TFT_WIDTH;
+    return s_tft ? TFT_eSPI_width(s_tft) : TFT_WIDTH;
 }
 
 static int16_t drv_height(void) {
-    return s_tft ? s_tft->height() : TFT_HEIGHT;
+    return s_tft ? TFT_eSPI_height(s_tft) : TFT_HEIGHT;
 }
 
 static esp_err_t drv_draw_bitmap(int16_t x, int16_t y, int16_t w, int16_t h,
                                  const display_color_t *bitmap) {
     if (!s_tft || !bitmap) return ESP_ERR_INVALID_ARG;
-    s_tft->pushImage(x, y, w, h, (uint16_t*)bitmap);
+    TFT_eSPI_pushImage(s_tft, x, y, w, h, (const uint16_t *)bitmap);
     return ESP_OK;
 }
 
@@ -315,14 +314,14 @@ static void drv_set_text_color(display_color_t color, display_color_t bg) {
     s_text_color = color;
     s_text_bg = bg;
     if (s_tft) {
-        s_tft->setTextColor(color, bg);
+        TFT_eSPI_setTextColor(s_tft, color, bg);
     }
 }
 
 static void drv_set_text_size(uint8_t size) {
     s_text_size = size;
     if (s_tft) {
-        s_tft->setTextSize(size);
+        TFT_eSPI_setTextSize(s_tft, size);
     }
 }
 
@@ -330,7 +329,7 @@ static void drv_set_cursor(int16_t x, int16_t y) {
     s_cursor_x = x;
     s_cursor_y = y;
     if (s_tft) {
-        s_tft->setCursor(x, y);
+        TFT_eSPI_setCursor(s_tft, x, y);
     }
 }
 
@@ -342,7 +341,7 @@ static int drv_printf(const char *format, ...) {
     int len = vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
     if (len > 0) {
-        s_tft->print(buffer);
+        TFT_eSPI_print(s_tft, buffer);
     }
     return len;
 }
