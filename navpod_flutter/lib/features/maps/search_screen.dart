@@ -1,7 +1,9 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../core/app_controller.dart';
 import '../../core/geo.dart';
 import '../../core/models.dart';
@@ -42,8 +44,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final point = GeoPoint(fix.latitude, fix.longitude);
       final place =
           await ref.read(mapsRepositoryProvider).reverseGeocode(point);
-      if (mounted)
+      if (mounted) {
         setState(() => _locationLabel = place?.address ?? 'Current location');
+      }
     } catch (_) {
       // Current-location context is optional; destination search remains available.
     }
@@ -114,14 +117,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final results = await ref
           .read(mapsRepositoryProvider)
           .search(value, ref.read(appControllerProvider).origin);
-      if (mounted && requestId == _requestId)
+      if (mounted && requestId == _requestId) {
         setState(() => _results = results);
+      }
     } catch (error) {
-      if (mounted && requestId == _requestId)
+      if (mounted && requestId == _requestId) {
         setState(() {
           _error = '$error';
           _results = [];
         });
+      }
     } finally {
       if (mounted && requestId == _requestId) setState(() => _loading = false);
     }
@@ -138,8 +143,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           .timeout(const Duration(seconds: 15));
       final fix = await LocationRepository().current();
       final originPoint = GeoPoint(fix.latitude, fix.longitude);
-      if (!originPoint.isInIndia)
+      if (!originPoint.isInIndia) {
         throw StateError('QuNav currently supports routes within India.');
+      }
       ref.read(appControllerProvider.notifier).updateOrigin(originPoint);
       final origin = Place(
           id: 'origin',
@@ -215,9 +221,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           .start(route, simulate: simulate);
       if (mounted) context.go('/navigation');
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$error')));
+      }
     }
   }
 

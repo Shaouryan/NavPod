@@ -106,7 +106,7 @@ void main() {
   });
 
   test('retains legacy data when migration cannot decode an entry', () async {
-    final dynamicLegacy = await Hive.openBox('navpod');
+    final dynamicLegacy = await Hive.openBox<dynamic>('navpod');
     await dynamicLegacy.put('legacy', 42);
     await dynamicLegacy.close();
 

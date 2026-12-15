@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../../core/models.dart';
@@ -84,8 +83,9 @@ class BleRepository {
 
   Future<void> stopScan() async {
     await FlutterBluePlus.stopScan();
-    if (_snapshot.connection == DeviceConnection.scanning)
+    if (_snapshot.connection == DeviceConnection.scanning) {
       _emit(_snapshot.copyWith(connection: DeviceConnection.disconnected));
+    }
   }
 
   Future<void> connect(BluetoothDevice device) async {
@@ -140,10 +140,11 @@ class BleRepository {
           await _device!
               .connect(timeout: const Duration(seconds: 12), mtu: null);
         } catch (error) {
-          if (attempt == 5)
+          if (attempt == 5) {
             _emit(_snapshot.copyWith(
                 connection: DeviceConnection.disconnected,
                 error: 'Reconnect failed: $error'));
+          }
         }
       });
     }
@@ -165,8 +166,9 @@ class BleRepository {
     }
     if (service == null) throw StateError('NavPod service was not found');
     for (final characteristic in service.characteristics) {
-      if (characteristic.uuid == Guid(navigationCharacteristic))
+      if (characteristic.uuid == Guid(navigationCharacteristic)) {
         _navigation = characteristic;
+      }
       if (characteristic.uuid == Guid(ackCharacteristic) ||
           characteristic.uuid == Guid(statusCharacteristic)) {
         await characteristic.setNotifyValue(true);
@@ -174,8 +176,9 @@ class BleRepository {
             .add(characteristic.lastValueStream.listen(_receive));
       }
     }
-    if (_navigation == null)
+    if (_navigation == null) {
       throw StateError('Navigation characteristic is unavailable');
+    }
     var battery = _snapshot.battery, firmware = '—', serial = '—';
     try {
       final batteryService = services.firstWhere((s) => s.uuid == Guid('180F'));
@@ -192,10 +195,12 @@ class BleRepository {
     try {
       final info = services.firstWhere((s) => s.uuid == Guid('180A'));
       for (final c in info.characteristics) {
-        if (c.uuid == Guid('2A26'))
+        if (c.uuid == Guid('2A26')) {
           firmware = utf8.decode(await c.read()).replaceAll('\u0000', '');
-        if (c.uuid == Guid('2A25'))
+        }
+        if (c.uuid == Guid('2A25')) {
           serial = utf8.decode(await c.read()).replaceAll('\u0000', '');
+        }
       }
     } on StateError {/* Optional standard Device Information Service. */}
     _reconnectAttempts = 0;
@@ -290,8 +295,9 @@ class BleRepository {
           _log('SIM TX seq=${item.sequence} bytes=${item.bytes.length}');
         } else {
           final characteristic = _navigation;
-          if (characteristic == null || !(_device?.isConnected ?? false))
+          if (characteristic == null || !(_device?.isConnected ?? false)) {
             throw StateError('NavPod is not connected');
+          }
           for (var attempt = 0; attempt < 3; attempt++) {
             if (!(_device?.isConnected ?? false)) {
               throw StateError('NavPod disconnected during command delivery');
@@ -351,8 +357,9 @@ class BleRepository {
   }
 
   void setSimulatedBattery(int battery) {
-    if (_snapshot.simulated)
+    if (_snapshot.simulated) {
       _emit(_snapshot.copyWith(battery: battery.clamp(0, 100).toInt()));
+    }
   }
 
   Future<void> pair() async {

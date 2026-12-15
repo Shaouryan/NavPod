@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:hive/hive.dart';
+
 import 'models.dart';
 
 abstract interface class SecretStore {
@@ -79,7 +80,7 @@ class LocalStore {
     // value in the encrypted box, then persist the marker. The plaintext box
     // is removed only after verification; an interrupted migration repeats.
     if (await Hive.boxExists(_legacyBoxName)) {
-      final legacy = await Hive.openBox<String>(_legacyBoxName);
+      final legacy = await Hive.openBox<dynamic>(_legacyBoxName);
       try {
         final entries = legacy.toMap().entries.toList(growable: false);
         for (final entry in entries) {

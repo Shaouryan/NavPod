@@ -84,9 +84,10 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
   void _startClock() {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!state.paused)
+      if (!state.paused) {
         state = state.copyWith(
             elapsedSeconds: DateTime.now().difference(_startedAt).inSeconds);
+      }
     });
   }
 
@@ -193,12 +194,16 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
 
   Future<void> _sendPacket() async {
     if (_ble.snapshot.connection != DeviceConnection.connected ||
-        state.route == null) return;
+        state.route == null) {
+      return;
+    }
     final bucket = (state.distanceToTurn / 10).round();
     final now = DateTime.now();
     if (_lastPacketManeuver == state.maneuverIndex &&
         _lastPacketBucket == bucket &&
-        now.difference(_lastPacketAt).inMilliseconds < 1000) return;
+        now.difference(_lastPacketAt).inMilliseconds < 1000) {
+      return;
+    }
     _lastPacketManeuver = state.maneuverIndex;
     _lastPacketBucket = bucket;
     _lastPacketAt = now;
@@ -285,7 +290,9 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
     if (_rideRecorded ||
         route == null ||
         state.elapsedSeconds < 10 ||
-        state.progressMeters < 20) return;
+        state.progressMeters < 20) {
+      return;
+    }
     _rideRecorded = true;
     await _saveRide(RideRecord(
         id: '${_startedAt.microsecondsSinceEpoch}',
@@ -301,10 +308,11 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
     await _stopSources();
     _lastPacketManeuver = -1;
     await _sendPacket();
-    if (_settings().voiceEnabled)
+    if (_settings().voiceEnabled) {
       await _tts.speak(_settings().voiceLanguage.startsWith('hi')
           ? 'आप पहुँच गए'
           : 'You have arrived');
+    }
   }
 
   Future<void> _stopSources() async {

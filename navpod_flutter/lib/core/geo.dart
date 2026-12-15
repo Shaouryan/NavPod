@@ -90,8 +90,9 @@ double bearingDegrees(GeoPoint a, GeoPoint b) {
 List<double> cumulativeDistances(List<GeoPoint> points) {
   if (points.isEmpty) return const [0];
   final result = <double>[0];
-  for (var i = 1; i < points.length; i++)
+  for (var i = 1; i < points.length; i++) {
     result.add(result.last + distanceMeters(points[i - 1], points[i]));
+  }
   return result;
 }
 
@@ -155,9 +156,10 @@ String formatDistance(double meters, bool metric) {
         ? '${(math.max(10, feet) / 10).round() * 10} ft'
         : '${(meters / 1609.344).toStringAsFixed(1)} mi';
   }
-  if (meters < 1000)
+  if (meters < 1000) {
     return meters < 100
         ? '${(math.max(10, meters) / 10).round() * 10} m'
         : '${meters.round()} m';
+  }
   return '${(meters / 1000).toStringAsFixed(1)} km';
 }

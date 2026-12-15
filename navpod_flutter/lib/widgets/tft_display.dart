@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/geo.dart';
 import '../core/models.dart';
 
@@ -35,9 +35,10 @@ class _TftDisplayState extends State<TftDisplay>
   @override
   void didUpdateWidget(covariant TftDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.snapshot.route?.id != widget.snapshot.route?.id)
+    if (oldWidget.snapshot.route?.id != widget.snapshot.route?.id) {
       _distances =
           cumulativeDistances(widget.snapshot.route?.points ?? const []);
+    }
     if (oldWidget.snapshot.progressMeters != widget.snapshot.progressMeters) {
       _fromProgress = _progress();
       _targetProgress = widget.snapshot.progressMeters;
@@ -157,7 +158,7 @@ class _TftPainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.45
               ..strokeCap = StrokeCap.round
-              ..color = trailColors[band].withOpacity(trailOpacity[band])
+              ..color = trailColors[band].withValues(alpha: trailOpacity[band])
               ..maskFilter =
                   MaskFilter.blur(BlurStyle.normal, .12 + band * .22));
       }
@@ -185,8 +186,9 @@ class _TftPainter extends CustomPainter {
         ..lineTo(67.8, riderY + 4.5)
         ..close();
       canvas.drawPath(rider, Paint()..color = const Color(0xff00d8ff));
-      if (snapshot.distanceToTurn <= 600)
+      if (snapshot.distanceToTurn <= 600) {
         _drawManeuver(canvas, snapshot.direction);
+      }
       _drawDistance(canvas, formatDistance(snapshot.distanceToTurn, metric));
     }
     if (snapshot.arrived) {

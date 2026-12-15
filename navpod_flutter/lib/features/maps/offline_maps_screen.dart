@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
 
@@ -42,17 +42,19 @@ class _OfflineMapsScreenState extends ConsumerState<OfflineMapsScreen> {
     try {
       final store = await _tileStoreFuture;
       final regions = await store.allTileRegions();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _regions = regions;
           _loading = false;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = '$error';
           _loading = false;
         });
+      }
     }
   }
 
@@ -94,9 +96,10 @@ class _OfflineMapsScreenState extends ConsumerState<OfflineMapsScreen> {
         ),
         (progress) {
           final total = progress.requiredResourceCount;
-          if (mounted)
+          if (mounted) {
             setState(() => _progress =
                 total == 0 ? 0 : progress.completedResourceCount / total);
+          }
         },
       );
       await _refresh();

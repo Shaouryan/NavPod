@@ -19,9 +19,10 @@ class MapboxRepository implements MapsRepository {
   static const indiaBounds = '68.0,6.0,97.5,37.5';
 
   void _requireToken() {
-    if (_token.trim().isEmpty)
+    if (_token.trim().isEmpty) {
       throw StateError(
           'Add a Mapbox public token in Settings before searching or routing.');
+    }
   }
 
   @override
@@ -135,8 +136,9 @@ class MapboxRepository implements MapsRepository {
   Future<List<NavRoute>> routes(
       Place origin, Place destination, NavSettings settings) async {
     _requireToken();
-    if (!_validPoint(origin.point) || !_validPoint(destination.point))
+    if (!_validPoint(origin.point) || !_validPoint(destination.point)) {
       throw ArgumentError('Version 1 routes must start and finish in India.');
+    }
     final excludes = [
       if (settings.avoidHighways) 'motorway',
       if (settings.avoidTolls) 'toll'
@@ -167,9 +169,10 @@ class MapboxRepository implements MapsRepository {
       throw const FormatException('Malformed route candidate');
     }
     final candidates = routes.cast<Map<dynamic, dynamic>>().toList();
-    if (settings.shortestRoute)
+    if (settings.shortestRoute) {
       candidates.sort((a, b) => _finiteNumber(a['distance'], 'route distance')
           .compareTo(_finiteNumber(b['distance'], 'route distance')));
+    }
     return candidates
         .map((routeMap) =>
             _parseRoute(routeMap.cast<String, dynamic>(), origin, destination))
@@ -328,8 +331,9 @@ class MapboxRepository implements MapsRepository {
         modifier = _safeText(maneuver['modifier'], '');
     if (type == 'arrive') return ManeuverType.arrive;
     if (type == 'depart') return ManeuverType.depart;
-    if (type.contains('roundabout') || type.contains('rotary'))
+    if (type.contains('roundabout') || type.contains('rotary')) {
       return ManeuverType.roundabout;
+    }
     if (type == 'fork') return ManeuverType.fork;
     if (type == 'merge') return ManeuverType.merge;
     if (modifier.contains('uturn')) return ManeuverType.uturn;
