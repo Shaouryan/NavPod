@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One-shot, ~1.3 second branded intro shown over the already-built app.
 /// It traces the logo's raster-derived outer contour and briefly lights the map lines.
