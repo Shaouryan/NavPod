@@ -13,7 +13,6 @@
 #include <stddef.h>
 #include "esp_err.h"
 #include "board_config.h"
-#include "protocol.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -323,18 +322,6 @@ esp_err_t display_deinit(void);
  * @return ESP_OK on success
  */
 esp_err_t display_show_navigation(const display_nav_data_t *nav_data);
-
-/**
- * @brief Show the schematic route view (type 15 data)
- *
- * Heading-up polyline of the route ahead with a fixed position marker.
- *
- * @param route Route-ahead data (heading-up metres relative to position)
- * @param context Current nav/status data for the status strip (nullable)
- * @return ESP_OK on success
- */
-esp_err_t display_show_route(const route_data_t *route,
-                             const display_nav_data_t *context);
 
 /**
  * @brief Show startup/splash screen

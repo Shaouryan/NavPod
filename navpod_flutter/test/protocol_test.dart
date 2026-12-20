@@ -35,45 +35,4 @@ void main() {
     expect(() => frame(PacketType.heartbeat, 1, [256]), throwsArgumentError);
   });
   test('CRC rejects a changed payload', () { final bytes = encodeNavigation(const NavPacket(direction: ManeuverType.left, turnDistance: 100, heading: 0, speedKph: 0, remainingDistance: 1000, arrived: false, deviceBattery: 80, phoneBattery: 60), 1); bytes[10] ^= 1; expect(() => decodeNavigation(bytes), throwsFormatException); });
-  test('route packet encodes heading-up points and passes the type-15 decoder', () {
-    final bytes = encodeRoute(
-        points: const [(0, 0), (120, -30), (-5, 400)],
-        windowMeters: 1000,
-        sequence: 9);
-    final decoded = decodeFrame(bytes);
-    expect(decoded.type, 15);
-    expect(decoded.sequence, 9);
-    final payload = decoded.payload;
-    expect(payload.length, 3 + 4 * 3);
-    expect(payload[0], 3);
-    expect(payload[1] | (payload[2] << 8), 1000);
-    int i16(int lo, int hi) {
-      final v = lo | (hi << 8);
-      return v > 0x7fff ? v - 0x10000 : v;
-    }
-    expect(i16(payload[3], payload[4]), 0);
-    expect(i16(payload[5], payload[6]), 0);
-    expect(i16(payload[7], payload[8]), 120);
-    expect(i16(payload[9], payload[10]), -30);
-    expect(i16(payload[11], payload[12]), -5);
-    expect(i16(payload[13], payload[14]), 400);
-  });
-  test('route encoder enforces the firmware point-count contract', () {
-    expect(
-        () => encodeRoute(
-            points: const [], windowMeters: 1000, sequence: 1),
-        throwsFormatException);
-    expect(
-        () => encodeRoute(
-            points: List.filled(kMaxRoutePoints + 1, (0, 0)),
-            windowMeters: 1000,
-            sequence: 1),
-        throwsFormatException);
-    expect(
-        () => encodeRoute(
-            points: const [(0, 0)],
-            windowMeters: 0x10000,
-            sequence: 1),
-        throwsRangeError);
-  });
 }

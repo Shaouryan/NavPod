@@ -69,7 +69,6 @@ static esp_timer_handle_t s_battery_timer = NULL;
 
 static void ble_navigation_callback(const nav_data_t *nav_data, uint8_t sequence);
 static void ble_config_callback(const config_data_t *config, uint8_t sequence);
-static void ble_route_callback(const route_data_t *route, uint8_t sequence);
 static void ble_connection_callback(ble_state_t state);
 static void ble_ack_timeout_callback(uint8_t sequence, uint8_t retries);
 static void ble_error_callback(protocol_error_t err, uint8_t sequence);
@@ -83,11 +82,6 @@ static void button_event_callback(button_id_t btn_id, button_event_t event, uint
 // ============================================================================
 // BLE CALLBACKS
 // ============================================================================
-
-// Route view state (latest route packet + view mode; rendered by update_display)
-static route_data_t s_route;
-static bool s_route_valid = false;
-static bool s_route_view = false;
 
 static void ble_navigation_callback(const nav_data_t *nav_data, uint8_t sequence) {
     ESP_LOGI(TAG, "Navigation update: maneuver=%d, distance=%u, seq=%d",
@@ -133,21 +127,6 @@ static void ble_navigation_callback(const nav_data_t *nav_data, uint8_t sequence
     }
 
     // Signal display update
-    xEventGroupSetBits(s_event_group, EVENT_NAVIGATION_UPDATE);
-}
-
-static void ble_route_callback(const route_data_t *route, uint8_t sequence) {
-    ESP_LOGI(TAG, "Route update: %u points, window=%u m, seq=%u",
-             (unsigned)route->point_count, (unsigned)route->window_meters,
-             sequence);
-
-    // First route since (dis)connect: auto-switch from card view to route view.
-    if (!s_route_valid) {
-        s_route_view = true;
-    }
-    s_route = *route;
-    s_route_valid = true;
-
     xEventGroupSetBits(s_event_group, EVENT_NAVIGATION_UPDATE);
 }
 
@@ -211,11 +190,6 @@ static void ble_connection_callback(ble_state_t state) {
             s_nav_data.maneuver = MANEUVER_STRAIGHT;
             s_nav_data.device_battery_pct = battery_get_percentage();
             s_nav_data.nav_state = NAV_STATE_IDLE;
-
-            // Drop route view state with the connection
-            memset(&s_route, 0, sizeof(s_route));
-            s_route_valid = false;
-            s_route_view = false;
             break;
 
         default:
@@ -296,12 +270,7 @@ static void battery_timer_callback(void *arg) {
 // ============================================================================
 
 static void update_display(void) {
-    if (s_route_view && s_route_valid && !s_nav_data.arrived &&
-        s_route.point_count > 0) {
-        display_show_route(&s_route, &s_nav_data);
-    } else {
-        display_show_navigation(&s_nav_data);
-    }
+    display_show_navigation(&s_nav_data);
 }
 
 // ============================================================================
@@ -427,12 +396,6 @@ static void button_event_callback(button_id_t btn_id, button_event_t event, uint
                     s_brightness -= 10;
                     display_set_brightness(s_brightness);
                 }
-            } else if (event == BTN_EVENT_LONG_PRESS) {
-                // Long-press Prev: toggle card view <-> route view
-                if (s_route_valid) {
-                    s_route_view = !s_route_view;
-                    xEventGroupSetBits(s_event_group, EVENT_NAVIGATION_UPDATE);
-                }
             }
             break;
 
@@ -513,7 +476,6 @@ void app_main(void) {
     // Initialize BLE service
     ble_callbacks_t ble_callbacks = {
         .on_navigation = ble_navigation_callback,
-        .on_route = ble_route_callback,
         .on_configuration = ble_config_callback,
         .on_connection_change = ble_connection_callback,
         .on_ack_timeout = ble_ack_timeout_callback,

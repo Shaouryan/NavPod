@@ -58,16 +58,6 @@ typedef enum {
 typedef void (*ble_nav_callback_t)(const nav_data_t *nav_data, uint8_t sequence);
 
 /**
- * @brief Route packet received callback
- *
- * Called when a route-ahead packet (type 15) is received.
- *
- * @param route Parsed route data (heading-up polyline)
- * @param sequence Sequence number of the received packet
- */
-typedef void (*ble_route_callback_t)(const route_data_t *route, uint8_t sequence);
-
-/**
  * @brief Configuration packet received callback
  *
  * Called when a configuration packet is received.
@@ -110,7 +100,6 @@ typedef void (*ble_error_callback_t)(protocol_error_t err, uint8_t sequence);
 
 typedef struct {
     ble_nav_callback_t on_navigation;
-    ble_route_callback_t on_route;
     ble_config_callback_t on_configuration;
     ble_connection_callback_t on_connection_change;
     ble_ack_timeout_callback_t on_ack_timeout;

@@ -47,13 +47,6 @@ extern "C" {
 #define ACK_ACCEPTED 0x01
 #define ACK_REJECTED 0x00
 
-// Route-ahead packet (type 15): compact heading-up polyline sent phone -> device.
-// Defined here (not board_config.h) so hardware pin config stays untouched.
-#ifndef PKT_TYPE_ROUTE
-#define PKT_TYPE_ROUTE 15
-#endif
-#define MAX_ROUTE_POINTS 40
-
 // ============================================================================
 // ERROR CODES
 // ============================================================================
@@ -97,21 +90,6 @@ typedef struct {
     uint8_t street_len;             // UTF-8 street name byte length (max 31)
     char street[MAX_STREET_NAME_LEN + 1];  // UTF-8 street name (null-terminated)
 } nav_data_t;
-
-/**
- * @brief Route-ahead packet data (type 15)
- *
- * Heading-up polyline relative to the phone's current position:
- *   points[i][0] = metres ahead (positive = forward, negative = behind)
- *   points[i][1] = metres left  (positive = left,  negative = right)
- * Point (0,0) is the current position; point_count is 1..MAX_ROUTE_POINTS.
- * Wire payload: count u8 | window_meters u16 LE | count x {ahead i16, left i16} LE
- */
-typedef struct {
-    uint8_t point_count;            // 1..MAX_ROUTE_POINTS
-    uint16_t window_meters;         // nominal lookahead distance shown (metres)
-    int16_t points[MAX_ROUTE_POINTS][2];  // [0]=ahead m, [1]=left m
-} route_data_t;
 
 // Extended telemetry data (optional, type 13)
 typedef struct {
@@ -329,15 +307,6 @@ int protocol_decode_frame(const uint8_t *data, size_t data_len, frame_t *frame);
  * @return ESP_OK on success, error code on failure
  */
 int protocol_decode_navigation(const frame_t *frame, nav_data_t *nav_data);
-
-/**
- * @brief Decode a route-ahead frame (type 15) payload
- *
- * @param frame Parsed frame (type must be PKT_TYPE_ROUTE)
- * @param route_data Output route data
- * @return PROTO_ERR_NONE on success, error code otherwise
- */
-int protocol_decode_route(const frame_t *frame, route_data_t *route_data);
 
 /**
  * @brief Decode battery data from frame payload

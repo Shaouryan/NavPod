@@ -242,31 +242,6 @@ static int ble_chr_nav_access(uint16_t conn_handle, uint16_t attr_handle,
                 if (s_callbacks.on_navigation) {
                     s_callbacks.on_navigation(&nav_data, frame.sequence);
                 }
-            } else if (frame.type == PKT_TYPE_ROUTE) {
-                route_data_t route_data;
-                err = protocol_decode_route(&frame, &route_data);
-                if (err != PROTO_ERR_NONE) {
-                    ESP_LOGW(TAG, "Route data decode error: %s", protocol_error_str(err));
-                    ble_service_send_ack(frame.sequence, false);
-                    return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-                }
-
-                const int route_seq_status = ble_rx_sequence_status(frame.sequence);
-                if (route_seq_status <= 0) {
-                    if (route_seq_status < 0) {
-                        ESP_LOGW(TAG, "Rejecting stale route sequence");
-                        ble_service_send_ack(frame.sequence, false);
-                        return BLE_ATT_ERR_UNLIKELY;
-                    }
-                    // Lost ACK retry: confirm receipt without reapplying data.
-                    ble_service_send_ack(frame.sequence, true);
-                    return 0;
-                }
-
-                ble_service_send_ack(frame.sequence, true);
-                if (s_callbacks.on_route) {
-                    s_callbacks.on_route(&route_data, frame.sequence);
-                }
             } else if (frame.type == PKT_TYPE_CONFIGURATION) {
                 config_data_t config;
                 err = protocol_decode_configuration(&frame, &config);
