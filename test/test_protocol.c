@@ -676,6 +676,140 @@ TEST(malformed_bad_crc_with_data) {
 }
 
 // ============================================================================
+// ROUTE PACKET (TYPE 15) TESTS
+// ============================================================================
+
+TEST(encode_route_frame) {
+    // 3 points: straight ahead, slight left, then right of centre
+    uint8_t payload[3 + 4 * 3];
+    payload[0] = 3;
+    payload[1] = 0x2C;  // 300 m window (LE u16)
+    payload[2] = 0x01;
+    // point 0: (0, 0)
+    memset(&payload[3], 0, 4);
+    // point 1: ahead 50, left 0
+    payload[7] = 50; payload[8] = 0; payload[9] = 0; payload[10] = 0;
+    // point 2: ahead 120, left -25 (i.e. 25 m right)
+    payload[11] = 120; payload[12] = 0; payload[13] = (uint8_t)(-25); payload[14] = 0xFF;
+
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_ROUTE, 7,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    ASSERT_EQ(frame.type, PKT_TYPE_ROUTE);
+    ASSERT_EQ(frame.sequence, 7);
+
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_NONE);
+    ASSERT_EQ(route.point_count, 3);
+    ASSERT_EQ(route.window_meters, 300);
+    ASSERT_EQ(route.points[0][0], 0);
+    ASSERT_EQ(route.points[0][1], 0);
+    ASSERT_EQ(route.points[1][0], 50);
+    ASSERT_EQ(route.points[1][1], 0);
+    ASSERT_EQ(route.points[2][0], 120);
+    ASSERT_EQ(route.points[2][1], -25);
+}
+
+TEST(decode_route_single_point) {
+    uint8_t payload[7] = {1, 0, 0, 0, 0, 0, 0};
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_ROUTE, 1,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_NONE);
+    ASSERT_EQ(route.point_count, 1);
+    ASSERT_EQ(route.window_meters, 0);
+}
+
+TEST(decode_route_zero_points) {
+    uint8_t payload[3] = {0, 10, 0};  // count = 0 is invalid
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_ROUTE, 1,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_INVALID_LENGTH);
+}
+
+TEST(decode_route_too_many_points) {
+    // count = 41 exceeds MAX_ROUTE_POINTS (40); payload length matches the
+    // claimed count so only the count check can reject it.
+    uint8_t payload[3 + 4 * 41];
+    memset(payload, 0, sizeof(payload));
+    payload[0] = 41;
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_ROUTE, 1,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_INVALID_LENGTH);
+}
+
+TEST(decode_route_length_mismatch) {
+    // Claims 2 points but carries only 1 (payload = 3 + 4 bytes)
+    uint8_t payload[7] = {2, 0, 0, 0, 0, 0, 0};
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_ROUTE, 1,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_INVALID_LENGTH);
+}
+
+TEST(decode_route_wrong_type) {
+    uint8_t payload[7] = {1, 0, 0, 0, 0, 0, 0};
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_NAVIGATION, 1,
+                                    payload, sizeof(payload), PROTOCOL_VERSION_2,
+                                    &frame_len),
+              PROTO_ERR_NONE);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_NONE);
+    route_data_t route;
+    ASSERT_EQ(protocol_decode_route(&frame, &route), PROTO_ERR_INVALID_TYPE);
+}
+
+TEST(decode_route_type_16_rejected) {
+    // Frame layer must still reject types beyond PKT_TYPE_ROUTE.
+    uint8_t buffer[256];
+    uint16_t frame_len = 0;
+    ASSERT_EQ(protocol_encode_frame(buffer, sizeof(buffer), PKT_TYPE_PING, 1,
+                                    NULL, 0, PROTOCOL_VERSION_2, &frame_len),
+              PROTO_ERR_NONE);
+    buffer[3] = PKT_TYPE_ROUTE + 1;
+    // Recompute CRC after mutating the type byte.
+    uint16_t crc = crc16_ccitt(&buffer[2], frame_len - 4);
+    buffer[frame_len - 2] = (uint8_t)(crc & 0xFF);
+    buffer[frame_len - 1] = (uint8_t)(crc >> 8);
+    frame_t frame;
+    ASSERT_EQ(protocol_decode_frame(buffer, frame_len, &frame), PROTO_ERR_INVALID_TYPE);
+}
+
+// ============================================================================
 // MAIN
 // ============================================================================
 
@@ -708,6 +842,15 @@ int main(void) {
     RUN_TEST(decode_navigation_v2);
     RUN_TEST(decode_navigation_v1);
     RUN_TEST(decode_navigation_invalid_utf8);
+
+    // Route packet (type 15) tests
+    RUN_TEST(encode_route_frame);
+    RUN_TEST(decode_route_single_point);
+    RUN_TEST(decode_route_zero_points);
+    RUN_TEST(decode_route_too_many_points);
+    RUN_TEST(decode_route_length_mismatch);
+    RUN_TEST(decode_route_wrong_type);
+    RUN_TEST(decode_route_type_16_rejected);
 
     // Sequence tests
     RUN_TEST(sequence_next);

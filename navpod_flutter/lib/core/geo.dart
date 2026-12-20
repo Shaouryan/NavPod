@@ -163,3 +163,89 @@ String formatDistance(double meters, bool metric) {
   }
   return '${(meters / 1000).toStringAsFixed(1)} km';
 }
+
+// ---------------------------------------------------------------------------
+// Route-ahead window (phone → device type-15 packet)
+// ---------------------------------------------------------------------------
+
+/// Look-ahead window in metres sent to the device (design doc: route view).
+const kRouteWindowAheadMeters = 1000.0;
+
+/// Lateral half-window in metres; points further left/right are clamped.
+const kRouteWindowLateralMeters = 200.0;
+
+/// Maximum points in one route packet (mirrors firmware MAX_ROUTE_POINTS).
+const kRouteMaxPoints = 40;
+
+/// Heading-up (ahead, left) metre pairs for the stretch of [route] ahead of
+/// the device.
+///
+/// [origin] is the current position (ideally projected onto the route),
+/// [progress] its distance along the route, [headingDeg] the device heading.
+/// The first point is the (0, 0) anchor at the device; points further than
+/// [aheadWindow] ahead are dropped, lateral offsets are clamped to
+/// ±[lateralWindow], and at most [maxPoints] points are returned — sampled
+/// evenly across the window so the whole visible stretch is represented.
+List<(int, int)> routeAhead(
+  NavRoute route,
+  GeoPoint origin,
+  double progress,
+  double headingDeg, {
+  List<double>? distances,
+  double aheadWindow = kRouteWindowAheadMeters,
+  double lateralWindow = kRouteWindowLateralMeters,
+  int maxPoints = kRouteMaxPoints,
+}) {
+  final pts = route.points;
+  if (pts.length < 2) return const [];
+  final d = distances ?? cumulativeDistances(pts);
+  final sinH = math.sin(radians(headingDeg));
+  final cosH = math.cos(radians(headingDeg));
+  final cosLat = math.cos(radians(origin.latitude));
+
+  // Collect indices inside the look-ahead window (d is monotonic).
+  final window = <int>[];
+  final limit = progress + aheadWindow;
+  for (var i = 0; i < pts.length && d[i] <= limit; i++) {
+    if (d[i] >= progress - 5) window.add(i); // 5 m grace behind the position
+  }
+  if (window.isEmpty) return const [];
+
+  // Even stride across the window, always keeping the last point.
+  final budget = maxPoints - 1; // room after the (0, 0) anchor
+  var stride = 1;
+  if (window.length > budget) {
+    stride = (window.length / budget).ceil();
+  }
+  final picked = <int>[];
+  for (var j = 0; j < window.length; j += stride) {
+    picked.add(window[j]);
+  }
+  // Ensure the far end of the window is always represented.
+  if (picked.last != window.last && picked.length < budget) {
+    picked.add(window.last);
+  }
+
+  final out = <(int, int)>[(0, 0)];
+  for (final i in picked) {
+    out.add(_aheadLeft(pts[i], origin, sinH, cosH, cosLat,
+        lateralWindow: lateralWindow));
+  }
+  return out;
+}
+
+(int, int) _aheadLeft(GeoPoint p, GeoPoint origin, double sinH, double cosH,
+    double cosLat,
+    {required double lateralWindow}) {
+  final north = radians(p.latitude - origin.latitude) * earthRadius;
+  final east = radians(p.longitude - origin.longitude) * cosLat * earthRadius;
+  final ahead = north * cosH + east * sinH;
+  final left = east * cosH - north * sinH;
+  final a = ahead.round().clamp(-0x8000, 0x7fff).toInt();
+  final l = left
+      .round()
+      .clamp(-lateralWindow.round(), lateralWindow.round())
+      .clamp(-0x8000, 0x7fff)
+      .toInt();
+  return (a, l);
+}

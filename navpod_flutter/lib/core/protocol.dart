@@ -14,7 +14,8 @@ enum PacketType {
   ping,
   keepAlive,
   phoneBattery,
-  firmwareVersion
+  firmwareVersion,
+  route
 }
 
 const packetTypeIds = <PacketType, int>{
@@ -29,7 +30,9 @@ const packetTypeIds = <PacketType, int>{
   PacketType.ping: 9,
   PacketType.keepAlive: 10,
   PacketType.phoneBattery: 11,
-  PacketType.firmwareVersion: 12
+  PacketType.firmwareVersion: 12,
+  // Route-ahead window (must match firmware PKT_TYPE_ROUTE).
+  PacketType.route: 15
 };
 
 class NavPacket {
@@ -129,6 +132,46 @@ Uint8List encodeNavigation(NavPacket packet, int sequence) {
   return frame(PacketType.navigation, sequence, result);
 }
 
+/// Maximum route points per type-15 frame (mirrors firmware MAX_ROUTE_POINTS).
+const kMaxRoutePoints = 40;
+
+/// Encodes a heading-up route window (design doc: route packet).
+///
+/// Payload layout (little-endian):
+/// `u8 point_count | u16 window_meters | point_count × {i16 ahead_m, i16 left_m}`
+/// where ahead/left are metres relative to the device position, rotated by the
+/// phone so that ahead is along the device heading.
+Uint8List encodeRoute({
+  required List<(int, int)> points,
+  required int windowMeters,
+  required int sequence,
+}) {
+  if (points.isEmpty || points.length > kMaxRoutePoints) {
+    throw FormatException(
+        'Route point count ${points.length} not in 1..$kMaxRoutePoints');
+  }
+  if (windowMeters < 0 || windowMeters > 0xffff) {
+    throw RangeError.range(windowMeters, 0, 0xffff, 'windowMeters');
+  }
+  final data = ByteData(3 + 4 * points.length);
+  data
+    ..setUint8(0, points.length)
+    ..setUint16(1, windowMeters, Endian.little);
+  for (var i = 0; i < points.length; i++) {
+    final (ahead, left) = points[i];
+    if (ahead < -0x8000 || ahead > 0x7fff) {
+      throw RangeError.range(ahead, -0x8000, 0x7fff, 'points[$i].ahead');
+    }
+    if (left < -0x8000 || left > 0x7fff) {
+      throw RangeError.range(left, -0x8000, 0x7fff, 'points[$i].left');
+    }
+    data
+      ..setInt16(3 + 4 * i, ahead, Endian.little)
+      ..setInt16(5 + 4 * i, left, Endian.little);
+  }
+  return frame(PacketType.route, sequence, data.buffer.asUint8List());
+}
+
 WireFrame decodeFrame(List<int> bytes) {
   if (bytes.any((byte) => byte < 0 || byte > 255)) {
     throw const FormatException('Invalid byte value');
@@ -138,7 +181,7 @@ WireFrame decodeFrame(List<int> bytes) {
   }
   final version = bytes[2];
   if (bytes[4] != 0) throw const FormatException('Reserved flags must be zero');
-  if (bytes[3] < 1 || bytes[3] > 12) {
+  if (bytes[3] < 1 || bytes[3] > packetTypeIds[PacketType.route]!) {
     throw const FormatException('Unknown packet type');
   }
   if (version != 1 && version != 2) {

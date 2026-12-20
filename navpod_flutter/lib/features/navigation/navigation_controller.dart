@@ -32,6 +32,8 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
   int _offRouteFixes = 0, _lastPacketBucket = -1, _lastPacketManeuver = -1;
   DateTime _lastPacketAt = DateTime.fromMillisecondsSinceEpoch(0),
       _startedAt = DateTime.now();
+  DateTime _lastRouteAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double _lastRouteProgress = -1e9;
   bool _rerouting = false;
   bool _rideRecorded = false;
   double _maxSpeedKph = 0;
@@ -46,6 +48,8 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
     _offRouteFixes = 0;
     _lastPacketBucket = -1;
     _lastPacketManeuver = -1;
+    _lastRouteAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _lastRouteProgress = -1e9;
     _startedAt = DateTime.now();
     _rideRecorded = false;
     _maxSpeedKph = 0;
@@ -160,6 +164,7 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
       return;
     }
     _sendPacket();
+    _maybeSendRoute();
     _speakIfNeeded();
     if (_offRouteFixes >= 3 && !_rerouting) _recalculate();
   }
@@ -185,6 +190,8 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
           progressMeters: 0,
           offRoute: false,
           recalculating: false);
+      // New polyline after reroute: push it immediately, bypassing throttle.
+      _maybeSendRoute(force: true);
     } catch (_) {
       state = state.copyWith(recalculating: false);
     } finally {
@@ -222,6 +229,38 @@ class NavigationController extends StateNotifier<NavigationSnapshot> {
           street: maneuver.street));
     } catch (_) {
       /* Packet log surfaces ACK/transport errors without interrupting guidance. */
+    }
+  }
+
+  /// Sends the heading-up route window (type 15) at most every 2 s or every
+  /// 15 m of progress, mirroring the nav-card throttle in [_sendPacket].
+  /// [force] bypasses the throttle (used right after a reroute).
+  void _maybeSendRoute({bool force = false}) {
+    final route = state.route;
+    if (route == null || state.paused || state.arrived) return;
+    if (_ble.snapshot.connection != DeviceConnection.connected) return;
+    final now = DateTime.now();
+    final moved = state.progressMeters - _lastRouteProgress;
+    if (!force &&
+        now.difference(_lastRouteAt).inMilliseconds < 2000 &&
+        moved < 15) {
+      return;
+    }
+    final points = routeAhead(route, state.position, state.progressMeters,
+        state.heading,
+        distances: _distances);
+    if (points.isEmpty) return;
+    _lastRouteAt = now;
+    _lastRouteProgress = state.progressMeters;
+    unawaited(_trySendRoute(points));
+  }
+
+  Future<void> _trySendRoute(List<(int, int)> points) async {
+    try {
+      await _ble.sendRoute(
+          points: points, windowMeters: kRouteWindowAheadMeters.round());
+    } catch (_) {
+      /* Packet log surfaces transport errors without interrupting guidance. */
     }
   }
 
