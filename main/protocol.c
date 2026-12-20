@@ -211,7 +211,7 @@ int protocol_decode_frame(const uint8_t *data, size_t data_len, frame_t *frame) 
     if (data[4] != 0) return PROTO_ERR_INVALID_PARAM;
 
     // Check known packet type before dispatch.
-    if (data[3] < PKT_TYPE_NAVIGATION || data[3] > PKT_TYPE_ALERT) {
+    if (data[3] < PKT_TYPE_NAVIGATION || data[3] > PKT_TYPE_ROUTE) {
         return PROTO_ERR_INVALID_TYPE;
     }
 
@@ -372,6 +372,32 @@ int protocol_decode_configuration(const frame_t *frame, config_data_t *config_da
 
     config_data->brightness = frame->payload[0] > 100 ? 100 : frame->payload[0];
     config_data->auto_brightness = (frame->payload[1] != 0);
+
+    return PROTO_ERR_NONE;
+}
+
+int protocol_decode_route(const frame_t *frame, route_data_t *route_data) {
+    if (!frame || !route_data) return PROTO_ERR_INVALID_PARAM;
+    if (frame->type != PKT_TYPE_ROUTE) return PROTO_ERR_INVALID_TYPE;
+
+    // Payload: count(1) + window_meters(2) + count * (ahead(2) + left(2))
+    if (frame->length < 3) return PROTO_ERR_PAYLOAD_TOO_SHORT;
+
+    const uint8_t *p = frame->payload;
+    uint8_t count = p[0];
+    if (count < 1 || count > MAX_ROUTE_POINTS) return PROTO_ERR_INVALID_LENGTH;
+    // Minimum viable frame carries exactly one point: 3 + 4 = 7 bytes.
+    if (frame->length != (uint16_t)(3 + 4 * count)) {
+        return PROTO_ERR_INVALID_LENGTH;
+    }
+
+    route_data->point_count = count;
+    route_data->window_meters = (uint16_t)(p[1] | (p[2] << 8));
+    for (uint8_t i = 0; i < count; i++) {
+        const uint8_t *q = &p[3 + 4 * i];
+        route_data->points[i][0] = (int16_t)(q[0] | (q[1] << 8));
+        route_data->points[i][1] = (int16_t)(q[2] | (q[3] << 8));
+    }
 
     return PROTO_ERR_NONE;
 }

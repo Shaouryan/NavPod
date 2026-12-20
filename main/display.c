@@ -677,6 +677,138 @@ esp_err_t display_show_error(const char *message) {
     return ESP_OK;
 }
 
+// ============================================================================
+// ROUTE VIEW (schematic heading-up polyline)
+// ============================================================================
+
+// Palette: cream line echoes the app mark; lime is the "live" accent.
+#define ROUTE_LINE_RGB  RGB565(0xF5, 0xF0, 0xE6)
+#define ROUTE_LIME_RGB  RGB565(0xC8, 0xF7, 0x51)
+
+// Bresenham line via per-pixel writes. Segment counts are small (<= 40) and
+// updates are ~1 Hz, so simplicity wins over run-merge optimisation here.
+static void route_draw_line(const display_driver_t *drv,
+                            int16_t x0, int16_t y0, int16_t x1, int16_t y1,
+                            display_color_t color) {
+    int16_t dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+    int16_t dy = (y1 > y0) ? (y1 - y0) : (y0 - y1);
+    int16_t sx = (x0 < x1) ? 1 : -1;
+    int16_t sy = (y0 < y1) ? 1 : -1;
+    int16_t err = dx - dy;
+
+    while (1) {
+        drv->draw_pixel(x0, y0, color);
+        if (x0 == x1 && y0 == y1) break;
+        int16_t e2 = (int16_t)(2 * err);
+        if (e2 > -dy) { err = (int16_t)(err - dy); x0 = (int16_t)(x0 + sx); }
+        if (e2 < dx)  { err = (int16_t)(err + dx); y0 = (int16_t)(y0 + sy); }
+    }
+}
+
+esp_err_t display_show_route(const route_data_t *route,
+                             const display_nav_data_t *context) {
+    if (!route || route->point_count == 0) return ESP_ERR_INVALID_ARG;
+    if (!s_tft) return ESP_ERR_INVALID_STATE;
+
+    const display_driver_t *drv = &s_tft_driver;
+    const int16_t w = drv->width();
+    const int16_t h = drv->height();
+    const int16_t view_top = 18;          // below status strip
+    const int16_t ax = w / 2;             // anchor: you are here
+    const int16_t ay = h - 26;
+
+    drv->fill_screen(COLOR_BLACK);
+
+    // Status strip: device battery left, phone battery right (mirrors card view)
+    drv->fill_rect(0, 0, w, view_top, COLOR_DARK_GRAY);
+    if (context) {
+        display_draw_battery(4, 2, context->device_battery_pct, false,
+                             COLOR_WHITE, COLOR_DARK_GRAY);
+        display_draw_battery(w - 38, 2, context->phone_battery_pct, false,
+                             COLOR_WHITE, COLOR_DARK_GRAY);
+    }
+
+    // Street name under the strip
+    if (context && context->street_name[0]) {
+        int16_t tw, th;
+        drv->get_text_bounds(context->street_name, 1, &tw, &th);
+        int16_t tx = (w - tw) / 2;
+        if (tx < 0) tx = 0;
+        drv->draw_string(tx, view_top + 2, context->street_name,
+                         COLOR_WHITE, COLOR_BLACK, 1);
+    }
+
+    // Fit scale: metres per pixel, adaptive with a 1 m/px floor
+    float max_ahead = 1.0f, max_lat = 1.0f;
+    for (uint8_t i = 0; i < route->point_count; i++) {
+        float ahead = (float)route->points[i][0];
+        float lat = (float)route->points[i][1];
+        if (ahead > max_ahead) max_ahead = ahead;
+        float alat = (lat < 0) ? -lat : lat;
+        if (alat > max_lat) max_lat = alat;
+    }
+    float scale = max_ahead / (float)(ay - view_top - 6);
+    float scale_lat = max_lat / (float)(w / 2 - 6);
+    if (scale_lat > scale) scale = scale_lat;
+    if (scale < 1.0f) scale = 1.0f;
+
+    // Transform heading-up: ahead -> up, left -> left; clamp into viewport
+    int16_t px[MAX_ROUTE_POINTS], py[MAX_ROUTE_POINTS];
+    for (uint8_t i = 0; i < route->point_count; i++) {
+        float sx_f = (float)ax - ((float)route->points[i][1] / scale);
+        float sy_f = (float)ay - ((float)route->points[i][0] / scale);
+        int32_t sx_i = (int32_t)sx_f;
+        int32_t sy_i = (int32_t)sy_f;
+        if (sx_i < 0) sx_i = 0;
+        if (sx_i > w - 1) sx_i = w - 1;
+        if (sy_i < view_top) sy_i = view_top;
+        if (sy_i > h - 1) sy_i = h - 1;
+        px[i] = (int16_t)sx_i;
+        py[i] = (int16_t)sy_i;
+    }
+
+    // Polyline
+    for (uint8_t i = 1; i < route->point_count; i++) {
+        if (px[i] == px[i - 1] && py[i] == py[i - 1]) continue;
+        route_draw_line(drv, px[i - 1], py[i - 1], px[i], py[i],
+                        ROUTE_LINE_RGB);
+    }
+
+    // Position marker: lime dot + quiet ring + heading chevron
+    drv->fill_circle(ax, ay, 4, ROUTE_LIME_RGB);
+    drv->draw_circle(ax, ay, 7, ROUTE_LIME_RGB);
+    drv->draw_triangle(ax, ay - 12, ax - 5, ay - 6, ax + 5, ay - 6,
+                       ROUTE_LIME_RGB);
+
+    // Bottom overlay: turn distance left, remaining right (bg fills keep
+    // text legible over the polyline)
+    if (context) {
+        char turn_str[24], remain_str[24];
+        if (context->turn_distance_m >= 1000) {
+            snprintf(turn_str, sizeof(turn_str), "next %.1f km",
+                     context->turn_distance_m / 1000.0);
+        } else {
+            snprintf(turn_str, sizeof(turn_str), "next %u m",
+                     (unsigned)context->turn_distance_m);
+        }
+        if (context->remaining_distance_m >= 1000) {
+            snprintf(remain_str, sizeof(remain_str), "%.1f km left",
+                     context->remaining_distance_m / 1000.0);
+        } else {
+            snprintf(remain_str, sizeof(remain_str), "%u m left",
+                     (unsigned)context->remaining_distance_m);
+        }
+        drv->draw_string(4, h - 14, turn_str, ROUTE_LIME_RGB, COLOR_BLACK, 1);
+        int16_t rw, rh;
+        drv->get_text_bounds(remain_str, 1, &rw, &rh);
+        drv->draw_string(w - rw - 4, h - 14, remain_str, COLOR_GRAY,
+                         COLOR_BLACK, 1);
+    }
+
+    drv->flush();
+    return ESP_OK;
+}
+
 esp_err_t display_set_brightness(uint8_t brightness) {
     return s_tft_driver.set_brightness(brightness);
 }

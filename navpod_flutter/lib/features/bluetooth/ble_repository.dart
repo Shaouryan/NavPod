@@ -269,6 +269,15 @@ class BleRepository {
     await _enqueueBytes(encodeNavigation(packet, sequence), sequence);
   }
 
+  /// Sends a heading-up route window (packet type 15).
+  Future<void> sendRoute(
+      {required List<(int, int)> points, required int windowMeters}) async {
+    final sequence = _sequence++ & 0xff;
+    await _enqueueBytes(
+        encodeRoute(points: points, windowMeters: windowMeters, sequence: sequence),
+        sequence);
+  }
+
   Future<void> enqueue(PacketType type, [List<int> payload = const []]) async {
     final sequence = _sequence++ & 0xff;
     await _enqueueBytes(frame(type, sequence, payload), sequence);
