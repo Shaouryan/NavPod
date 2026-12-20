@@ -10,6 +10,7 @@ import 'features/maps/offline_maps_screen.dart';
 import 'features/maps/search_screen.dart';
 import 'features/navigation/navigation_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'widgets/navpod_launch_splash.dart';
 
 final _router = GoRouter(initialLocation: '/', routes: [
   GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
@@ -32,6 +33,9 @@ class NavPodApp extends StatelessWidget {
         title: 'NavPod',
         debugShowCheckedModeBanner: false,
         routerConfig: _router,
+        builder: (context, child) => NavPodLaunchSplash(
+          child: child ?? const SizedBox.shrink(),
+        ),
         themeMode: ThemeMode.dark,
         theme: NavPodTheme.dark,
         darkTheme: NavPodTheme.dark,

@@ -23,11 +23,24 @@ const _connected = Color(0xff4bd17d);
 const _attention = Color(0xffffc247);
 const _error = Color(0xffff625c);
 
-class NavigationScreen extends ConsumerWidget {
+class NavigationScreen extends ConsumerStatefulWidget {
   const NavigationScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NavigationScreen> createState() => _NavigationScreenState();
+}
+
+class _NavigationScreenState extends ConsumerState<NavigationScreen> {
+  late final PageController _pageController = PageController();
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final snapshot = ref.watch(navigationControllerProvider);
     final metric =
         ref.watch(appControllerProvider.select((s) => s.settings.metric));
@@ -57,30 +70,84 @@ class NavigationScreen extends ConsumerWidget {
       );
     }
 
+    final pages = <Widget>[
+      _RouteMap(
+        key: ValueKey(snapshot.route!.id),
+        route: snapshot.route!,
+        snapshot: snapshot,
+        metric: metric,
+        hasMapToken: hasMapToken,
+        deviceStream: ble.state,
+        initialDevice: ble.snapshot,
+      ),
+      // Keep the physical-display preview page unchanged.
+      ColoredBox(
+        color: const Color(0xff222222),
+        child: Center(child: TftDisplay(snapshot: snapshot, metric: metric)),
+      ),
+      _StatsPage(snapshot: snapshot, metric: metric),
+      const _RideControls(),
+    ];
+
     return Scaffold(
       backgroundColor: _carbon,
-      body: PageView(
-        children: [
-          _RouteMap(
-            key: ValueKey(snapshot.route!.id),
-            route: snapshot.route!,
-            snapshot: snapshot,
-            metric: metric,
-            hasMapToken: hasMapToken,
-            deviceStream: ble.state,
-            initialDevice: ble.snapshot,
+      body: ClipRect(
+        child: PageView.builder(
+          controller: _pageController,
+          clipBehavior: Clip.hardEdge,
+          itemCount: pages.length,
+          itemBuilder: (context, index) => _FadePage(
+            controller: _pageController,
+            index: index,
+            pageCount: pages.length,
+            child: pages[index],
           ),
-          // Keep the physical-display preview page unchanged.
-          ColoredBox(
-            color: const Color(0xff222222),
-            child: Center(child: TftDisplay(snapshot: snapshot, metric: metric)),
-          ),
-          _StatsPage(snapshot: snapshot, metric: metric),
-          const _RideControls(),
-        ],
+        ),
       ),
     );
   }
+}
+
+
+/// Cross-fades full-screen ride pages instead of sliding the native map view
+/// across adjacent pages. The content stays viewport-aligned while PageView
+/// continues to provide the familiar horizontal swipe gesture.
+class _FadePage extends StatelessWidget {
+  const _FadePage({
+    required this.controller,
+    required this.index,
+    required this.pageCount,
+    required this.child,
+  });
+
+  final PageController controller;
+  final int index;
+  final int pageCount;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          final rawPage = controller.hasClients
+              ? controller.page ?? controller.initialPage.toDouble()
+              : controller.initialPage.toDouble();
+          final page = rawPage
+              .clamp(0.0, (pageCount - 1).toDouble())
+              .toDouble();
+          final delta = page - index;
+          final opacity =
+              (1.0 - delta.abs()).clamp(0.0, 1.0).toDouble();
+          final width = MediaQuery.sizeOf(context).width;
+          return Transform.translate(
+            offset: Offset(delta * width, 0),
+            child: IgnorePointer(
+              ignoring: delta.abs() > .5,
+              child: Opacity(opacity: opacity, child: child),
+            ),
+          );
+        },
+      );
 }
 
 class _RouteMap extends StatefulWidget {
@@ -142,6 +209,29 @@ class _RouteMapState extends State<_RouteMap> {
   void dispose() {
     _mapLoadTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _recenterMap() async {
+    final map = _map;
+    if (map == null) return;
+
+    final position = widget.snapshot.position;
+    try {
+      final camera = await map.getCameraState();
+      await map.easeTo(
+        mapbox.CameraOptions(
+          center: mapbox.Point(
+            coordinates: mapbox.Position(position.longitude, position.latitude),
+          ),
+          zoom: camera.zoom,
+          bearing: camera.bearing,
+          pitch: camera.pitch,
+        ),
+        mapbox.MapAnimationOptions(duration: 650, startDelay: 0),
+      );
+    } catch (_) {
+      // Keep navigation usable if the map camera is temporarily unavailable.
+    }
   }
 
   Future<void> _installRoute() async {
@@ -245,6 +335,27 @@ class _RouteMapState extends State<_RouteMap> {
             child: Text(
               'Map data © Mapbox',
               style: TextStyle(color: _muted, fontSize: 10),
+            ),
+          ),
+        if (widget.hasMapToken && _mapLoaded)
+          Positioned(
+            left: 14,
+            bottom: 284,
+            child: Material(
+              color: _panel.withValues(alpha: .97),
+              shape: const CircleBorder(
+                side: BorderSide(color: _border),
+              ),
+              elevation: 5,
+              child: IconButton(
+                tooltip: 'Recenter on current position',
+                onPressed: _recenterMap,
+                icon: const Icon(
+                  Icons.my_location_rounded,
+                  color: _lime,
+                  size: 21,
+                ),
+              ),
             ),
           ),
         Positioned(
