@@ -85,7 +85,7 @@ class MapboxRepository implements MapsRepository {
       'bbox': indiaBounds,
       'proximity': '${proximity.longitude},${proximity.latitude}',
       'autocomplete': 'true',
-      'limit': '8',
+      'limit': '10',
       'access_token': _token
     });
     final json = await _get(uri);
@@ -98,12 +98,15 @@ class MapboxRepository implements MapsRepository {
           if (f is! Map) return false;
           final properties = f['properties'];
           if (properties is! Map) return false;
+          // Server-side country=in + bbox already restrict to India; only drop
+          // features that explicitly declare a non-Indian country code.
           final context = properties['context'];
-          if (context is! Map) return false;
+          if (context is! Map) return true;
           final country = context['country'];
-          if (country is! Map) return false;
+          if (country is! Map) return true;
           final countryCode = country['country_code'];
-          return countryCode is String && countryCode.toUpperCase() == 'IN';
+          if (countryCode is! String) return true;
+          return countryCode.toUpperCase() == 'IN';
         })
         .map((f) {
           final map = (f as Map).cast<String, dynamic>();
@@ -121,7 +124,7 @@ class MapboxRepository implements MapsRepository {
               point: point);
         })
         .where((place) => _validPoint(place.point))
-        .take(6)
+        .take(10)
         .toList();
   }
 
