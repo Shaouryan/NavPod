@@ -52,11 +52,14 @@ extern "C" {
 #define PIN_TFT_BL      GPIO_NUM_NC  // Backlight (PWM)
 
 // MAX17048 Battery Fuel Gauge (I2C) - CONFIRMED
-#define PIN_I2C_SDA     GPIO_NUM_NC  // I2C Data
-#define PIN_I2C_SCL     GPIO_NUM_NC  // I2C Clock
+#define PIN_I2C_SDA     GPIO_NUM_10  // I2C Data
+#define PIN_I2C_SCL     GPIO_NUM_11  // I2C Clock
 #define I2C_PORT_NUM    I2C_NUM_0
 #define I2C_FREQ_HZ     100000
 #define MAX17048_ADDR   0x36
+
+// Fuel gauge switch: 0=disabled (simulated battery), 1=enable MAX17048 (SDA=GPIO10, SCL=GPIO11, VCC unconnected)
+#define BATTERY_GAUGE_ENABLED   0
 
 // Vibration Motor - driven via N-channel MOSFET
 // Active HIGH on gate = motor ON
