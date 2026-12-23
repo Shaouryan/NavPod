@@ -190,6 +190,12 @@ esp_err_t battery_init(battery_callback_t callback) {
         return ESP_ERR_NO_MEM;
     }
 
+    if (!BATTERY_GAUGE_ENABLED) {
+        ESP_LOGW(TAG, "Fuel gauge disabled in board_config.h, using simulated battery");
+        s_initialized = true;
+        return ESP_OK;
+    }
+
     // Initialize I2C
     esp_err_t rc = i2c_param_config(I2C_PORT_NUM, &s_i2c_config);
     if (rc != ESP_OK) {
@@ -254,6 +260,25 @@ esp_err_t battery_read_state(battery_state_t *state) {
     if (!s_initialized) return ESP_ERR_INVALID_STATE;
 
     xSemaphoreTake(s_mutex, portMAX_DELAY);
+
+    if (!BATTERY_GAUGE_ENABLED) {
+        s_state.voltage_mv = 3700;
+        s_state.percentage = ((s_state.voltage_mv - BATTERY_VOLTAGE_MIN_MV) * 100) /
+                             (BATTERY_VOLTAGE_MAX_MV - BATTERY_VOLTAGE_MIN_MV);
+        s_state.current_ma = 0;
+        s_state.charging = false;
+        s_state.connected = false;
+        s_state.low_battery = false;
+        s_state.critical = false;
+        s_state.health_pct = 100;
+        s_state.temperature_c = 25.0f;
+        memcpy(state, &s_state, sizeof(battery_state_t));
+        xSemaphoreGive(s_mutex);
+        if (s_callback) {
+            s_callback(state);
+        }
+        return ESP_OK;
+    }
 
     // Read voltage
     uint16_t voltage_mv = 0;
