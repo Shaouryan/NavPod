@@ -313,7 +313,7 @@ esp_err_t TFT_eSPI_init(TFT_eSPI *tft) {
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         .max_transfer_sz = 128 * 160 * 2 + 8,  // Full screen + overhead
-        .flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_IOMUX_PINS,
+        .flags = SPICOMMON_BUSFLAG_MASTER,
     };
     esp_err_t ret = spi_bus_initialize(tft->spi_host, &bus_cfg, SPI_DMA_CH_AUTO);
     if (ret != ESP_OK) {

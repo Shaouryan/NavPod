@@ -43,13 +43,13 @@ extern "C" {
 
 // TFT Display ST7735R (SPI) - PLACEHOLDER PINS
 // TODO: Update with actual wiring once hardware is assembled
-#define PIN_TFT_SCK     GPIO_NUM_NC  // SPI Clock
-#define PIN_TFT_MOSI    GPIO_NUM_NC  // SPI MOSI
+#define PIN_TFT_SCK     GPIO_NUM_22
+#define PIN_TFT_MOSI    GPIO_NUM_21
 #define PIN_TFT_MISO    GPIO_NUM_NC  // Not used for display output
-#define PIN_TFT_CS      GPIO_NUM_NC  // Chip Select
-#define PIN_TFT_DC      GPIO_NUM_NC  // Data/Command
-#define PIN_TFT_RST     GPIO_NUM_NC  // Reset (optional, can be NC if hardwired)
-#define PIN_TFT_BL      GPIO_NUM_NC  // Backlight (PWM)
+#define PIN_TFT_CS      GPIO_NUM_18
+#define PIN_TFT_DC      GPIO_NUM_20
+#define PIN_TFT_RST     GPIO_NUM_19
+#define PIN_TFT_BL      GPIO_NUM_23
 
 // MAX17048 Battery Fuel Gauge (I2C) - CONFIRMED
 #define PIN_I2C_SDA     GPIO_NUM_10  // I2C Data
@@ -67,9 +67,9 @@ extern "C" {
 
 // Buttons - PLACEHOLDER PINS
 // Active LOW with internal pull-up (buttons connect GPIO to GND)
-#define PIN_BUTTON_PWR  GPIO_NUM_NC  // Power button
-#define PIN_BUTTON_PREV GPIO_NUM_NC  // Previous Page button
-#define PIN_BUTTON_NEXT GPIO_NUM_NC  // Next Page button
+#define PIN_BUTTON_PWR  GPIO_NUM_0
+#define PIN_BUTTON_PREV GPIO_NUM_1
+#define PIN_BUTTON_NEXT GPIO_NUM_2
 
 // Button configuration
 #define BUTTON_DEBOUNCE_MS       50
