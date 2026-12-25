@@ -208,6 +208,12 @@ esp_err_t buttons_init(button_callback_t callback) {
         return ESP_ERR_NOT_FOUND;
     }
 
+    esp_err_t isr_svc_rc = gpio_install_isr_service(0);
+    if (isr_svc_rc != ESP_OK && isr_svc_rc != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "Failed to install GPIO ISR service: %d", isr_svc_rc);
+        return isr_svc_rc;
+    }
+
     // Configure GPIO for each button
     for (int i = 0; i < 3; i++) {
         button_state_t *btn = &s_buttons[i];

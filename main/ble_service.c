@@ -518,8 +518,6 @@ static void ble_advertise(void) {
     memset(&fields, 0, sizeof(fields));
 
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.tx_pwr_lvl_is_present = 1;
-    fields.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
 
     fields.name = (uint8_t *)BLE_DEVICE_NAME;
     fields.name_len = strlen(BLE_DEVICE_NAME);
@@ -647,6 +645,7 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg) {
             io.action = BLE_SM_IOACT_DISP;
             io.passkey = 100000U + (esp_random() % 900000U);
             s_current_passkey = io.passkey;
+            ESP_LOGI(TAG, "PAIRING CODE: %06lu", (unsigned long)s_current_passkey);
             s_pairing_code_visible = true;
             if (display_show_pairing_prompt(true, s_current_passkey,
                                             BLE_PAIRING_WINDOW_SECONDS) != ESP_OK) {
